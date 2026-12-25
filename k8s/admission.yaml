@@ -1,0 +1,90 @@
+# 운영자가 먼저 검토·설치한다. TRMan 자체에는 정책 작성 권한이 없다.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: trman-install.tongmun.com}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [serviceaccounts]}
+      - {apiGroups: [cert-manager.io], apiVersions: [v1], operations: [CREATE], resources: [certificates]}
+      - {apiGroups: [apps], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [deployments]}
+  matchConditions:
+    - name: trman-only
+      expression: "request.userInfo.username == 'system:serviceaccount:trman:trman'"
+  variables:
+    - name: target
+      expression: request.namespace
+    - name: deployment
+      expression: "request.resource.resource == 'deployments'"
+    - name: pod
+      expression: "variables.deployment ? object.spec.template.spec : null"
+    - name: stopping
+      expression: >-
+        variables.deployment && request.operation == 'UPDATE' &&
+        object.spec.replicas == 0 && object.spec.template == oldObject.spec.template
+    # 운영자가 카탈로그에서 승인한 대상 이름과 '이름=이미지@sha256:지문'만 각각 기입한다.
+    - name: targets
+      expression: "['']"
+    - name: images
+      expression: "['']"
+  validations:
+    - expression: >-
+        object.metadata.name == variables.target &&
+        object.metadata.labels['app.kubernetes.io/managed-by'] == 'trman' &&
+        object.metadata.labels['app.kubernetes.io/name'] == variables.target &&
+        (request.operation != 'UPDATE' ||
+        (oldObject.metadata.labels['app.kubernetes.io/managed-by'] == 'trman' &&
+        oldObject.metadata.labels['app.kubernetes.io/name'] == variables.target)) &&
+        (variables.stopping || variables.target in variables.targets)
+      message: "TRMan 전용 대상과 관리 표시가 필요합니다."
+    - expression: >-
+        request.resource.resource != 'serviceaccounts' ||
+        (object.automountServiceAccountToken == false &&
+        !has(object.secrets) && !has(object.imagePullSecrets))
+      message: "토문 계정에는 토큰과 별도 비밀을 연결할 수 없습니다."
+    - expression: >-
+        request.resource.resource != 'certificates' ||
+        (object.spec.secretName == variables.target + '-client-tls' &&
+        object.spec.issuerRef.name == variables.target &&
+        object.spec.issuerRef.kind == 'Issuer' && object.spec.issuerRef.group == 'cert-manager.io' &&
+        object.spec.privateKey.rotationPolicy == 'Always' &&
+        object.spec.isCA == false && object.spec.usages == ['client auth'] &&
+        object.spec.uris == ['spiffe://tongmun.com/ns/' + variables.target + '/sa/' + variables.target] &&
+        !has(object.spec.commonName) && !has(object.spec.subject) && !has(object.spec.literalSubject) &&
+        !has(object.spec.dnsNames) && !has(object.spec.ipAddresses) &&
+        !has(object.spec.otherNames) && !has(object.spec.emailAddresses) &&
+        !has(object.spec.secretTemplate) && !has(object.spec.keystores) &&
+        !has(object.spec.additionalOutputFormats))
+      message: "해당 토문의 단일 URI 클라이언트 인증서만 발급할 수 있습니다."
+    - expression: >-
+        !variables.deployment || variables.stopping ||
+        (object.spec.replicas == 1 && object.spec.strategy.type == 'Recreate' &&
+        variables.pod.serviceAccountName == variables.target &&
+        variables.pod.automountServiceAccountToken == false &&
+        !has(variables.pod.initContainers) && !has(variables.pod.imagePullSecrets) &&
+        variables.pod.containers.size() == 1 &&
+        variables.pod.containers.all(c,
+          c.name == variables.target &&
+          (variables.target + '=' + c.image) in variables.images &&
+          c.image.matches('^.+@sha256:[0-9a-f]{64}$') &&
+          !has(c.command) && !has(c.args) && !has(c.envFrom) && !has(c.lifecycle) &&
+          c.env.all(e, !has(e.valueFrom)) &&
+          c.securityContext.readOnlyRootFilesystem == true &&
+          c.securityContext.allowPrivilegeEscalation == false))
+      message: "승인한 단일 이미지와 토큰 없는 토문 계정만 실행할 수 있습니다."
+    - expression: >-
+        !variables.deployment || variables.stopping ||
+        variables.pod.volumes.all(v,
+          (has(v.secret) && v.secret.secretName == variables.target + '-client-tls') ||
+          (has(v.configMap) && v.configMap.name == variables.target + '-msgman-ca') ||
+          (has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName == variables.target) ||
+          has(v.emptyDir))
+      message: "대상 전용 인증서·신뢰 묶음·자료 볼륨과 임시 볼륨만 허용합니다."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: trman-install.tongmun.com}
+spec:
+  policyName: trman-install.tongmun.com
+  validationActions: [Deny]

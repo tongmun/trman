@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - target.yaml
+replacements:
+  - source:
+      kind: Namespace
+      fieldPath: metadata.name
+    targets:
+      - select: {kind: Role|RoleBinding|NetworkPolicy}
+        fieldPaths: [metadata.namespace]
+      - select: {kind: Role}
+        fieldPaths:
+          - rules.0.resourceNames.0
+          - rules.1.resourceNames.0
+          - rules.2.resourceNames.0

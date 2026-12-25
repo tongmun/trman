@@ -1,0 +1,19 @@
+# TRMan 설치 경계
+
+기본 명세는 실행되지 않는다. 복제본은 0이고 카탈로그는 비어 있으며 API 서버 송신과 설치 대상 허용 목록이 닫혀 있다. 운영자가 준비할 항목은 다음과 같다.
+
+1. 통문의 관리자 인증과 위임 경로에서 외부 요청의 신원 헤더를 제거하고 검증된 단일 `X-Tongmun-Email`을 설정한다. NetworkPolicy를 실제로 집행하는 CNI와 통문 전용 파드 레이블을 확인한다. HTTP 8080은 ClusterIP 전용이다. 노드나 임의 파드가 관리자 헤더를 직접 보낼 수 있는 환경은 별도의 신뢰 경계가 확보될 때까지 사용하지 않는다.
+2. MsgMan과 같은 DB에 전용 역할과 `trman.sql` 및 MsgMan 쪽 등록 권한을 준비한다. `trman-db` Secret의 `pgpass`와 `trman-admins` Secret의 `emails`(쉼표 구분)만 운영자가 제공한다. PostgreSQL 접속 경로와 TLS 검증, 대상 환경의 API 서버 주소·포트에 한정한 송신 정책을 별도로 검토한다. 클러스터 관리자 자격을 주지 않는다.
+3. 불변 ConfigMap의 `catalog.json`을 승인본으로 교체한다. Kustomize의 이름 해시와 연결된 볼륨 참조를 유지한다. TRMan 자체 이미지도 검증한 digest로 교체한다. 웹 승인 정보, 명시한 버전, 태그 없는 저장소 경로, sha256 digest, CPU·메모리·저장공간이 맞아야 새 판을 적용한다.
+4. `admission.yaml`은 운영자 전용 선행 자원으로 기본 Kustomization과 분리했다. 설치 대상 이름은 `targets`, 각 이름과 이미지의 조합은 `images`에 CEL 문자열 목록으로 넣는다. 기본값은 유효한 대상을 허용하지 않는다. 정책과 Binding은 TRMan 전용 SA의 변경에만 작동한다. cert-manager CRD와 대상 Kubernetes 버전에서 정책 형식·타입 검사와 허용/거절 동작을 먼저 확인한다. RBAC의 create는 resourceNames로 제한할 수 없어 이 단계 없이 대상 RoleBinding을 적용하지 않는다.
+5. 각 승인 대상에 대해 `target/`의 Namespace 이름을 승인한 신규 전용 이름으로 교체하고 Kustomize로 렌더링한다. Role의 resourceNames, 대상 네임스페이스와 RoleBinding 주체 `trman/trman`을 대조한다. 다른 작업을 공유하거나 제삼자가 쓰는 네임스페이스를 사용하지 않는다. 파드 목록 권한은 종료 중인 파드까지 확인하는 데 사용하며 요청은 메타데이터 한 건으로 제한한다. 해당 권한 자체는 대상 네임스페이스의 파드 목록 전체를 허용한다. TRMan은 Secret, Issuer, RBAC, Namespace를 직접 읽거나 작성하지 않는다.
+6. 대상 네임스페이스에 동명 Issuer와 MsgMan 서버 CA ConfigMap `<이름>-msgman-ca`의 `ca.crt`를 준비한다. Issuer는 MsgMan이 신뢰하는 전용 CA를 사용한다. 대상이 CA 개인키에 접근할 수 없어야 한다. MsgMan의 서버 인증서 DNS 이름은 `msgman.msgman.svc`를 포함해야 한다. MsgMan 수신 정책에도 승인한 대상만 허용한다. 대상 파드는 `wss://msgman.msgman.svc:8443/ws`로 직접 연결한다.
+7. 저장공간이 0 또는 생략이면 자료 볼륨을 연결하지 않는다. 양수일 때만 동명 Bound PVC가 필요하며 요청량이 일치해야 한다. PVC는 `app.kubernetes.io/name=<이름>`, `app.kubernetes.io/managed-by=trman` 표시를 운영자가 붙여 제공한다. 자동 인수·생성·확장·삭제하지 않는다. 자료는 `/data`, 임시 캐시는 `/tmp`에 둔다. UID/GID 65532와 읽기 전용 루트, 무인자 기본 실행 및 인증서 교체 후 재접속을 대상 이미지가 지원해야 한다.
+
+## 실행과 회수
+
+설치 어댑터는 대상별 동명 ServiceAccount, Certificate, Deployment만 만든다. 인증서 URI는 `spiffe://tongmun.com/ns/<이름>/sa/<이름>` 하나이고 용도는 ClientAuth다. 개인키 교체를 cert-manager에 위임하며 Secret `<이름>-client-tls`는 대상 파드만 읽는다. 자동 마운트 토큰과 대상용 Kubernetes 권한은 부여하지 않는다.
+
+변경 시 장부가 먼저 MsgMan 권한을 회수한다. 어댑터는 복제본 0과 컨트롤러 반영 및 기존 파드 소멸을 최대 60초 확인한다. 이름과 관리 표시가 일치하지 않으면 변경하지 않는다. 업데이트는 resourceVersion을 대조한 뒤 템플릿을 교체한다. 설치·기동 요청 성공만으로 서비스가 준비되지는 않는다. 인증서 상태·만료와 현재 판의 파드 준비는 어댑터가, 등록과 실연결은 별도 장부에서 확인한다.
+
+정지와 퇴역은 기존 판이 카탈로그에서 제외돼도 가능하다. 자료·계정·인증서 객체를 삭제하지 않으므로 cert-manager 갱신은 계속될 수 있다. 메시지 사용 권한은 MsgMan 장부에서 회수하며 인증서 자체의 폐기나 CA 철회와 별개다. 보존 대상 정리와 영구 폐기는 별도 승인 사항이다.
