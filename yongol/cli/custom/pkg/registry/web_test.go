@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -100,5 +101,43 @@ func TestRegistryPage(t *testing.T) {
 	html, csp, err := renderStatus(rows)
 	if err != nil || strings.Contains(html, "<x>") || strings.Contains(html, "{{TONGMUN") || !strings.Contains(html, "전체 2 · 확인 필요 1") || !strings.Contains(csp, "sha256-") || strings.Index(html, "게이트맨") > strings.Index(html, "사용 가능") {
 		t.Fatal("status rendering", err)
+	}
+}
+func TestRegistryPageEmpty(t *testing.T) {
+	const (
+		none      = "TRMan 설치 내역과 설치 후보가 없습니다."
+		candidate = "카탈로그에 후보 2개가 있으나 TRMan 설치 내역은 없습니다."
+		separate  = "초기 설치하거나 직접 배치한 토문은 카탈로그와 TRMan 기록에 없으면 여기에 표시되지 않습니다."
+	)
+	row := func(s status) any {
+		m := s.output(0)
+		m["title"], m["version"], m["generation"] = "예제", "", int64(0)
+		return m
+	}
+	absent := status{state: "absent"}
+	for _, x := range []struct {
+		name string
+		rows []any
+		want []string
+	}{
+		{"no rows", nil, []string{none, separate}},
+		{"absent only", []any{row(absent), row(absent)}, []string{candidate, separate}},
+		{"installed and absent", []any{row(status{"active", "ready", "", true}), row(absent), row(absent)}, nil},
+		{"unmanaged", []any{row(status{"unmanaged", "ownership", "관리 외부", false})}, nil},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			html, _, err := renderStatus(x.rows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, text := range []string{none, candidate, separate} {
+				if want := slices.Contains(x.want, text); strings.Contains(html, text) != want {
+					t.Errorf("%q: want shown=%v", text, want)
+				}
+			}
+			if strings.Contains(html, "<details") != (x.want == nil) {
+				t.Error("unexpected installed rows")
+			}
+		})
 	}
 }

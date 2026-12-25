@@ -26,14 +26,16 @@ type display struct {
 
 func renderStatus(rows []any) (string, string, error) {
 	data := struct {
-		Rows     []display
-		Problems int
+		Rows       []display
+		Problems   int
+		Candidates int
 	}{}
 	labels := map[string]string{"active": "사용 가능", "pending": "확인 대기", "unknown": "확인 불가", "failed": "처리 실패", "stopped": "정지", "retired": "퇴역", "unmanaged": "관리 외부"}
 	for _, row := range rows {
 		m := row.(map[string]any)
 		state := m["state"].(string)
 		if state == "absent" {
+			data.Candidates++
 			continue
 		}
 		stage := m["stage"].(string)
