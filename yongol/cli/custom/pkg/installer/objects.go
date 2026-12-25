@@ -12,6 +12,7 @@ const (
 	app        = "app.kubernetes.io/name"
 	owner      = "app.kubernetes.io/managed-by"
 	versionKey = "tongmun.com/version"
+	certman    = "certman"
 )
 
 func meta(name string) object {
@@ -77,6 +78,23 @@ func storageSize(v string) int {
 	return x
 }
 
+// certmanMounts는 CertMan에만 사전 승인한 고정 자료다. 카탈로그나 요청으로 바꿀 수 없다.
+// 원본 TLS는 cert-manager의 세대 교체를 따라가도록 폴더 전체를 마운트한다.
+func certmanMounts() (vols, mounts []any) {
+	file := func(key string) []any { return []any{object{"key": key, "path": key}} }
+	vols = []any{
+		object{"name": "config", "configMap": object{"name": "certman-config", "defaultMode": 0440, "items": file("config.json")}},
+		object{"name": "origin-tls", "secret": object{"secretName": "certman-origin-tls", "defaultMode": 0440}},
+		object{"name": "origin-ssh", "secret": object{"secretName": "certman-origin-ssh", "defaultMode": 0440, "items": file("id_ed25519")}},
+	}
+	mounts = []any{
+		object{"name": "config", "mountPath": "/run/certman", "readOnly": true},
+		object{"name": "origin-tls", "mountPath": "/run/origin-tls", "readOnly": true},
+		object{"name": "origin-ssh", "mountPath": "/run/origin-ssh", "readOnly": true},
+	}
+	return vols, mounts
+}
+
 func deployment(name string, r release) object {
 	values, _ := resources(r.Resources)
 	limits := object{"cpu": values["cpu"], "memory": values["memory"]}
@@ -93,6 +111,10 @@ func deployment(name string, r release) object {
 	if storageSize(values["storage"]) > 0 {
 		vols = append(vols, object{"name": "data", "persistentVolumeClaim": object{"claimName": name}})
 		mounts = append(mounts, object{"name": "data", "mountPath": "/data"})
+	}
+	if name == certman {
+		v, m := certmanMounts()
+		vols, mounts = append(vols, v...), append(mounts, m...)
 	}
 	container := object{
 		"name": name, "image": r.Image + "@" + r.Digest, "imagePullPolicy": "IfNotPresent",
@@ -175,5 +197,44 @@ func matches(d, want object) bool {
 			return false
 		}
 	}
+	return text(section(want, "metadata"), "name") != certman || sealed(pod, container)
+}
+
+// CertMan의 고정 자료에는 subPath나 optional 같은 추가 필드도 허용하지 않는다.
+func sealed(pod, container object) bool {
+	vols, mounts := certmanMounts()
+	return exactly(rows(pod, "volumes"), vols) && exactly(rows(container, "volumeMounts"), mounts)
+}
+
+func exactly(got, want []any) bool {
+	for _, w := range want {
+		name := text(w.(object), "name")
+		if !slices.ContainsFunc(got, func(v any) bool {
+			g, _ := v.(object)
+			return text(g, "name") == name && same(g, w)
+		}) {
+			return false
+		}
+	}
 	return true
+}
+
+func same(got, want any) bool {
+	switch w := want.(type) {
+	case object:
+		g, ok := got.(object)
+		if !ok || len(g) != len(w) {
+			return false
+		}
+		for k, v := range w {
+			if !same(g[k], v) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		g, ok := got.([]any)
+		return ok && slices.EqualFunc(g, w, same)
+	}
+	return includes(got, want)
 }

@@ -10,7 +10,7 @@ import (
 func testDigest(c string) string { return "sha256:" + strings.Repeat(c, 64) }
 
 func testVersion(version, digest, deps string) string {
-	return fmt.Sprintf(`{"version":%q,"image":"registry.example/demo","digest":%q,"resources":["cpu=250m","memory=256Mi"],"dependencies":[%s],"permissions":["read"],"publish":["demo.done"],"subscribe":["demo.ask"]}`, version, digest, deps)
+	return fmt.Sprintf(`{"version":%q,"image":"registry.example/demo","digest":%q,"resources":["cpu=250m","memory=256Mi"],"dependencies":[%s],"permissions":["read"],"publish":["demo.done"],"subscribe":["demo.ask"],"web":{"port":8080,"openapi_sha256":%q,"policy_sha256":%q}}`, version, digest, deps, testDigest("b"), testDigest("c"))
 }
 
 func testItem(name string, versions ...string) string {
@@ -25,7 +25,7 @@ func TestParseCatalogValid(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Item{{Name: "demo", Title: "Demo", Description: "Synthetic", Versions: []Version{{
-		Version: "1.0.0", Image: "registry.example/demo", Digest: testDigest("a"),
+		Web: webContract{8080, testDigest("b"), testDigest("c")}, Version: "1.0.0", Image: "registry.example/demo", Digest: testDigest("a"),
 		Resources: []string{"cpu=250m", "memory=256Mi"}, Dependencies: []string{},
 		Permissions: []string{"read"}, Publish: []string{"demo.done"}, Subscribe: []string{"demo.ask"},
 	}}}}

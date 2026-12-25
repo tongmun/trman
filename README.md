@@ -1,6 +1,6 @@
 # TRMan
 
-![버전 v0.1.0](https://img.shields.io/badge/version-v0.1.0-444444) [![통문 설치판 v0.0.1](https://img.shields.io/badge/tongctl-v0.0.1-222222)](https://github.com/tongmun/tongctl/releases/tag/v0.0.1)
+![버전 v0.0.1](https://img.shields.io/badge/version-v0.0.1-444444) [![통문 설치판 v0.0.1](https://img.shields.io/badge/tongctl-v0.0.1-222222)](https://github.com/tongmun/tongctl/releases/tag/v0.0.1)
 
 TRMan은 통문에서 인증한 관리자가 검토하고 승인한 토문의 설치, 판 변경, 정지, 재개, 퇴역을 관리한다. FrontMan의 MAN 탭에서 관리한다. 배포 기본값은 복제본 0개와 빈 허용 목록이다.
 
@@ -8,8 +8,14 @@ TRMan은 통문에서 인증한 관리자가 검토하고 승인한 토문의 �
 
 - 통문은 사용자 인증과 서비스별 접근을 맡는다. TRMan에는 통문의 요청만 닿아야 한다. 통문의 관리자 전용 서비스 이름은 `trman`이다. 내부 HTTP는 8080을 쓴다. [운영 준비](k8s/README.md)를 마치기 전에는 개방하지 않는다.
 - TRMan은 통문이 넣은 단일 `X-Tongmun-Email`을 쉼표로 구분한 `TRMAN_ADMINS`와 대조한다. 변경 요청에는 외부 HTTPS Host와 정확히 일치하는 Origin도 필요하다. 통문은 외부의 위임 헤더를 제거하고 인증한 이름을 넣어야 한다.
-- [OpenAPI](yongol/cli/api/openapi.yaml)와 [승인 정책](yongol/cli/services/policy/Approval.md)이 계약이다. GateMan에는 이 두 경로를 실제 계약에 맞춰 등록한다. TRMan은 별도 웹 화면이나 WebSocket 서버를 열지 않는다. [서버 명령](yongol/cli/api/opencli.yaml) `trman serve`가 관리 API와 메시지 권한 갱신, 임무 요청 수신을 함께 실행한다.
+- [OpenAPI](yongol/cli/api/openapi.yaml)와 [승인 정책](yongol/cli/services/policy/Approval.md)이 계약이다. GateMan에는 실제 계약에 맞춰 경로를 등록한다. TRMan은 별도 웹 화면이나 WebSocket 서버를 열지 않는다. [서버 명령](yongol/cli/api/opencli.yaml) `trman serve`가 관리 API와 메시지 권한 갱신, 임무 요청 수신을 함께 실행한다.
 - 승인 이력은 MsgMan과 같은 PostgreSQL의 [전용 스키마](k8s/trman.sql)에 쓴다. 관리자 식별자와 당시 승인 내역은 접근을 제한한 업무 기록이다. 자동 삭제하지 않는다. 운영자가 승인 보존 기한과 열람자를 관리한다. 통문이나 MsgMan의 원장을 직접 쓰지 않는다. MsgMan 쪽 [최소 권한 함수](../msgman/k8s/trman.sql)가 허용한 이름·주제·만료만 반영한다.
+
+## 읽기 전용 명령
+
+TRMan이 `GET /api/trman/commands`에서 제공하는 명령은 `ReadStatus` 하나다. 통문이 인증하고 RoleMan이 목록 탐색 `CommandSet`과 실행 `ReadStatus`를 각각 인가한다. 통문에는 용골이 생성한 `authz.json`의 두 작업을 등록한다. TRMan은 통문이 위임한 이메일이 기존 `TRMAN_ADMINS`에 포함되는지 확인한다.
+
+`GET /api/trman/commands/status?service=demo`는 지정한 토문의 `service`, `version`, `state`, `stage`, `revision`, `ready`만 반환한다. 승인 지문과 이력 원문, 관리자 정보는 전달하지 않는다. 한 번에 관리 대상 이름 하나만 받는다. 관리 이력이 없으면 `absent`, 빈 판과 단계, 리비전 0, 준비 여부 false를 돌려준다. 이는 TRMan의 관리 기록 기준이다. 이 경로에서는 설치·정지·등록을 요청할 수 없다.
 
 ## 카탈로그와 승인
 
@@ -19,6 +25,9 @@ TRMan은 통문에서 인증한 관리자가 검토하고 승인한 토문의 �
 {"items":[{"name":"demo","title":"예제","description":"합성 예제","versions":[{
   "version":"1.0.0","image":"registry.example/demo",
   "digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "web":{"port":8080,
+    "openapi_sha256":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "policy_sha256":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
   "resources":["cpu=250m","memory=256Mi","storage=0"],
   "dependencies":[],"permissions":[],"publish":["demo.done"],"subscribe":["demo.ask"]
 }]}]}
@@ -31,8 +40,39 @@ TRMan은 통문에서 인증한 관리자가 검토하고 승인한 토문의 �
 3. 변경은 PostgreSQL 세션 잠금으로 한 번에 한 건씩 처리한다. 검토본이 바뀌었거나 이미 처리된 요청, 동시 변경은 409로 거절한다. 승인 후 단계별 실행에 앞서 기록을 커밋한다. 저장이 실패하면 후속 단계를 수행하지 않는다.
 4. `install`은 새 관리 대상만 다룬다. `update`는 기존 승인 회수와 실행 중지를 확인한 뒤 다른 판으로 교체한다. 해당 토문에 의존하는 실행 중인 토문이 있으면 정지·퇴역·업데이트를 보류한다. 무중단 갱신을 보장하지 않는다.
 5. `stop`과 `retire`는 메시지 권한부터 회수한다. 퇴역은 종결이며 이름을 재사용하지 않는다. 인증서·업무 자료·PVC·백업을 삭제하지 않는다. `resume`은 검토한 판 그대로 실행을 다시 맞춘다. 첫 설치가 중단돼 실행 자원이 없으면 같은 승인판으로 생성한다.
-6. `running`은 장부의 실행 의도다. API는 파드와 인증서, 해당 세대의 MsgMan 접속·등록이 모두 확인될 때만 `active`와 `ready: true`를 반환한다. 첫 접속 실패나 연결 단절 뒤에는 개별 토문이 재접속해야 한다. MsgMan 중단 시 새 권한을 주지 않는다.
+6. `running`은 장부의 실행 의도다. API는 파드와 인증서, 해당 세대의 MsgMan 접속·등록과 웹 등록이 모두 확인될 때만 `active`와 `ready: true`를 반환한다. 첫 접속 실패나 연결 단절 뒤에는 개별 토문이 재접속해야 한다. MsgMan 중단 시 새 권한을 주지 않는다.
 7. 상태가 `pending`이면 관리자가 단계와 관측 결과를 다시 확인한다. `failed` 또는 중단된 변경은 원인 해소 후 정지와 재개를 각각 다시 승인한다. 중단된 퇴역은 퇴역을 다시 승인해 같은 권한 회수 세대를 대조한다. 승인 없이 자동 재시도하거나 이전 판으로 되돌리지 않는다. 관리 표식이 다른 자원은 인수하지 않는다.
+
+## 공식 업데이트 확인
+
+관리자가 `GET /api/trman/catalog`를 열면 설치된 토문의 `versions`에는 현재 승인판과 호환이 확인된 상위 공식판만 표시한다. **동일한 판의 재발행**은 별도 `reissue` 항목으로 표시한다. 카탈로그에 등록된 미설치 토문의 첫 설치, 기존 판의 정지·퇴역·재개 절차는 유지한다. 조회만으로는 어떤 업데이트도 실행하지 않는다.
+
+공식 릴리즈의 `release.json`과 `release.json.sig`를 카탈로그와 함께 읽기 전용으로 제공한다. 예를 들어 `TRMAN_CATALOG=/etc/trman/catalog.json`이고 `demo`의 후보가 `1.2.0`이면 두 파일은 `/etc/trman/releases/demo/1.2.0/`에 둔다. TRMan이 인터넷에서 파일을 직접 내려받지 않는다.
+
+1. 고정된 공개키로 JSON 원문(최대 64 KiB)의 Ed25519 서명(바이너리 64바이트)을 검증한다. 다시 저장하거나 줄바꿈을 바꾸면 서명이 일치하지 않는다.
+2. `schema: 1`, 이름, 접두어 없는 정식 판 번호, `ghcr.io/tongmun/<이름>@sha256:…`를 승인 후보와 대조한다. `parts`가 있으면 해당 토문의 판과 이미지 목록도 대조한다. 하위판과 사전 공개판은 제외한다. 같은 판은 현재 실행 세대와 기존 승인 이미지가 확인되고 새 SHA-256 지문이 다를 때만 검토한다.
+3. `requires`의 모든 조건을 실행 중인 승인판과 대조한다. `=0.1.0`은 정확히 해당 판, `>=0.1.0 <0.2.0`은 하한 포함·상한 제외다. 카탈로그에만 있거나 실행을 확인하지 못한 의존성은 충족되지 않는다. **최초 설치로 배치한 통문이 TRMan 장부에 없으면 통문 버전이 필요한 업데이트도 표시하지 않는다.**
+4. 관리자가 후보를 선택하고 기존 승인 절차를 거쳐 `POST /api/trman/change`의 `update`를 요청하면 서명과 호환성을 다시 확인한다. 조회 이후 서명된 원문이나 카탈로그·승인 세대가 바뀌면 다시 검토해야 한다. 기존 권한 검사와 의존성 검사를 그대로 거친다.
+
+예를 들어 `0.0.1`을 다시 발행했다면 카탈로그의 같은 판에 새 지문을 넣고 해당 판의 서명된 원본을 함께 교체한다. `versions` 속 현재판은 기존 지문을 유지하고 `reissue`에는 새 지문과 별도 승인값이 나온다. 변경하려면 `action=update`와 `version=0.0.1`, `reissue.approval`, 기존 장부의 `revision`과 명시적 확인을 보낸다. 장부 리비전은 동시 변경을 감지하는 값이다. 같은 버전의 서명과 지문 차이만으로 발행 순서를 알 수 없으므로 운영자가 두 지문을 검토한다. 재발행 후보가 없을 때는 `reissue`를 생략한다.
+
+## 웹 등록과 설치 현황
+
+관리자는 `/trman/`에서 설치한 토문의 버전·세대·준비 상태를 조회한다. 화면은 통문 SDK 공통 구성 요소를 사용하며 승인과 변경은 기존 FrontMan에서 한다. 통문 저장소를 이 저장소 옆 `../tongmun`에 둬야 SDK의 `pkg/ui`를 함께 빌드할 수 있다.
+
+새 카탈로그의 모든 판에 `web`이 필요하다. 포트와 OpenAPI·인가 정책의 SHA-256 지문도 검토 지문에 포함된다. 경로는 `/<name>/`, `/api/<name>/`이고 대상은 같은 이름·네임스페이스의 ClusterIP 서비스다. 기존 승인 이력은 보존한다. 웹 계약이 없던 판은 새 판을 명시적으로 승인해 교체하거나 정지·퇴역할 수 있다.
+
+매 20초마다 실행 의도와 승인판, 메시지 등록, 배포·인증서, 서비스 소유권과 선택자를 대조하고 유효기간 55초의 등록 요청을 갱신한다. 누락된 장부는 재생성한다. 승인 세대 변경이나 만료 후에는 다시 확인을 받아야 한다. 중지·퇴역·교체가 시작되면 기존 경로는 현재 요청에서 빠진다. 웹 관측만 늦을 때 메시지 기반 의존성 판정은 실행 상태를 따른다.
+
+| 대기 단계 | 확인할 사항 |
+|---|---|
+| web_contract | 카탈로그와 승인판, 두 웹 지문 |
+| web_service | 동일 이름의 내부 서비스와 포트 |
+| web_gate / web_role | 방어 경로와 인가 정책의 실제 적용 |
+| web_route / web_front | 통문의 경로와 프론트맨의 목록 반영 |
+| web_unknown | 저장소와 관측 접근, 다음 조정 결과 |
+
+웹 등록 요청 자체는 접근 권한을 주지 않는다. [관측 계약](k8s/README.md)을 각 서비스가 소비하고 실제 적용을 회신해야 한다. 해당 어댑터가 없는 환경에서는 등록 대기로 남는다.
 
 ## 첫 승인부터 실제 연결까지
 

@@ -1,5 +1,5 @@
 opencliVersion: 1.0.0-alpha.16
-info: {title: "trman", version: "0.1.0", binary: "trman", summary: "승인된 토문의 배포와 권한을 관리한다."}
+info: {title: "trman", version: "0.0.1", binary: "trman", summary: "승인된 토문의 배포와 권한을 관리한다."}
 commands:
   "trman serve":
     kind: action

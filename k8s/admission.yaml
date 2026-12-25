@@ -74,13 +74,47 @@ spec:
           c.securityContext.allowPrivilegeEscalation == false))
       message: "승인한 단일 이미지와 토큰 없는 토문 계정만 실행할 수 있습니다."
     - expression: >-
-        !variables.deployment || variables.stopping ||
+        !variables.deployment || variables.stopping || variables.target == 'certman' ||
         variables.pod.volumes.all(v,
           (has(v.secret) && v.secret.secretName == variables.target + '-client-tls') ||
           (has(v.configMap) && v.configMap.name == variables.target + '-msgman-ca') ||
           (has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName == variables.target) ||
           has(v.emptyDir))
       message: "대상 전용 인증서·신뢰 묶음·자료 볼륨과 임시 볼륨만 허용합니다."
+    # CertMan만 사전 승인한 고정 이름의 자료 세 건을 더 받는다. 288은 8진수 0440이다.
+    - expression: >-
+        !variables.deployment || variables.stopping || variables.target != 'certman' ||
+        (variables.pod.volumes.size() == 6 &&
+        ['client', 'trust', 'cache', 'config', 'origin-tls', 'origin-ssh'].all(n,
+          variables.pod.volumes.exists_one(v, v.name == n)) &&
+        variables.pod.volumes.all(v,
+          (v.name == 'client' && has(v.secret) && v.secret.secretName == 'certman-client-tls') ||
+          (v.name == 'trust' && has(v.configMap) && v.configMap.name == 'certman-msgman-ca') ||
+          (v.name == 'cache' && has(v.emptyDir)) ||
+          (v.name == 'config' && has(v.configMap) && v.configMap.name == 'certman-config' &&
+            v.configMap.defaultMode == 288 && !has(v.configMap.optional) &&
+            has(v.configMap.items) && v.configMap.items.size() == 1 &&
+            v.configMap.items.all(i, i.key == 'config.json' && i.path == 'config.json' && !has(i.mode))) ||
+          (v.name == 'origin-tls' && has(v.secret) && v.secret.secretName == 'certman-origin-tls' &&
+            v.secret.defaultMode == 288 && !has(v.secret.optional) && !has(v.secret.items)) ||
+          (v.name == 'origin-ssh' && has(v.secret) && v.secret.secretName == 'certman-origin-ssh' &&
+            v.secret.defaultMode == 288 && !has(v.secret.optional) &&
+            has(v.secret.items) && v.secret.items.size() == 1 &&
+            v.secret.items.all(i, i.key == 'id_ed25519' && i.path == 'id_ed25519' && !has(i.mode)))))
+      message: "CertMan에는 사전 승인한 고정 이름의 볼륨만 허용합니다."
+    - expression: >-
+        !variables.deployment || variables.stopping || variables.target != 'certman' ||
+        (variables.pod.securityContext.runAsNonRoot == true &&
+        variables.pod.securityContext.runAsUser == 65532 &&
+        variables.pod.securityContext.runAsGroup == 65532 &&
+        variables.pod.securityContext.fsGroup == 65532 &&
+        variables.pod.containers.all(c, c.volumeMounts.size() == 6 &&
+          ['client=/run/client', 'trust=/run/trust', 'cache=/tmp', 'config=/run/certman',
+          'origin-tls=/run/origin-tls', 'origin-ssh=/run/origin-ssh'].all(p,
+            c.volumeMounts.exists_one(m, m.name + '=' + m.mountPath == p)) &&
+          c.volumeMounts.all(m, !has(m.subPath) && !has(m.subPathExpr) && !has(m.mountPropagation) &&
+            (m.name == 'cache' || (has(m.readOnly) && m.readOnly == true)))))
+      message: "CertMan 자료는 비루트 전용 그룹과 고정 경로의 읽기 전용 마운트만 허용합니다."
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

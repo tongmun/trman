@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 
 	tm "github.com/tangine/tangine/go/pkg/tangine"
 	"trman/internal/tangdown/cli/services/policy"
@@ -13,15 +14,17 @@ import (
 )
 
 type adapters struct {
-	confirm   func(context.Context, string, int64, []string, []string) (int64, error)
-	managed   func(context.Context, string) (bool, error)
-	deploy    func(context.Context, string, string, string, string, string, []string) error
-	pod       func(context.Context, string, string, string, string) (bool, error)
-	register  func(context.Context, string, string, int64, []string, []string) error
-	connected func(context.Context, string, int64) (bool, error)
+	releaseKey string
+	web        func(context.Context, event) status
+	confirm    func(context.Context, string, int64, []string, []string) (int64, error)
+	managed    func(context.Context, string) (bool, error)
+	deploy     func(context.Context, string, string, string, string, string, []string) error
+	pod        func(context.Context, string, string, string, string, ...[]string) (bool, error)
+	register   func(context.Context, string, string, int64, []string, []string) error
+	connected  func(context.Context, string, int64) (bool, error)
 }
 
-var live = adapters{registration.Confirm, installer.Managed, installer.Apply, installer.Ready, registration.Apply, registration.Ready}
+var live = adapters{officialKey, observeWeb, registration.Confirm, installer.Managed, installer.Apply, installer.Ready, registration.Apply, registration.Ready}
 
 type status struct {
 	state, stage, reason string
@@ -34,6 +37,13 @@ func (s status) output(rev int64) map[string]any {
 
 // GET은 관측만 한다. 승인된 실행 의도와 현재 연결 여부는 독립적이다.
 func (a adapters) observe(ctx context.Context, name string, e event) status {
+	s := a.runtime(ctx, name, e)
+	if !s.ready {
+		return s
+	}
+	return a.web(ctx, e)
+}
+func (a adapters) runtime(ctx context.Context, name string, e event) status {
 	managed, err := a.managed(ctx, name)
 	if errors.Is(err, installer.ErrUnmanaged) || e.Revision == 0 && managed {
 		return status{"unmanaged", "ownership", "관리 대상이 아닌 자원입니다", false}
@@ -47,7 +57,7 @@ func (a adapters) observe(ctx context.Context, name string, e event) status {
 	if e.State != "running" {
 		return status{e.State, e.Stage, e.Reason, false}
 	}
-	ok, err := a.pod(ctx, name, e.Release.Version, e.Release.Image, e.Release.Digest)
+	ok, err := a.pod(ctx, name, e.Release.Version, e.Release.Image, e.Release.Digest, e.Release.Resources)
 	if err != nil {
 		return status{"pending", "deployment", "파드 상태 조회 실패", false}
 	}
@@ -93,19 +103,53 @@ type reviewedVersion struct {
 func process(ctx context.Context, actor string, items []Item, entries map[string]event, cmd *command, a adapters, save func(event) error) (map[string]any, error) {
 	hash := fingerprint(items)
 	seen := map[string]status{}
+	runtime := map[string]status{}
 	reviewed := review(items, entries)
-	list := make([]any, 0, len(reviewed))
+	installed := map[string]string{}
 	for _, i := range reviewed {
 		e := entries[i.Name]
-		s := a.observe(ctx, i.Name, e)
+		s := a.runtime(ctx, i.Name, e)
+		runtime[i.Name] = s
+		if s.ready {
+			s = a.web(ctx, e)
+		}
 		seen[i.Name] = s
+		if runtime[i.Name].ready && e.State == "running" && e.Generation > 0 && e.Approval != "" {
+			installed[i.Name] = e.Release.Version
+		}
+	}
+	list := make([]any, 0, len(reviewed))
+	checked := false
+	var replacement *Version
+	for _, i := range reviewed {
+		e := entries[i.Name]
+		s := seen[i.Name]
 		row := s.output(e.Revision)
+		row["generation"] = e.Generation
 		versions := make([]reviewedVersion, 0, len(i.Versions))
 		for _, v := range i.Versions {
-			versions = append(versions, reviewedVersion{v, fingerprint(hash, actor, i.Name, v, e.Revision)})
+			mark := fingerprint(hash, actor, i.Name, v, e.Revision)
+			if e.Revision > 0 && v.Version != e.Release.Version {
+				mark = officialApproval(a.releaseKey, e, v, installed, mark)
+				if mark == "" {
+					continue
+				}
+			}
+			if cmd != nil && cmd.Name == i.Name && cmd.Version == v.Version && cmd.Approval == mark {
+				checked = true
+			}
+			versions = append(versions, reviewedVersion{v, mark})
 		}
 		row["name"], row["title"], row["description"] = i.Name, i.Title, i.Description
 		row["versions"], row["version"] = versions, e.Release.Version
+		// 같은 판의 기존 승인과 재발행 검토는 별개의 지문을 사용한다.
+		if r, ok := a.reissue(items, e, installed, hash, actor); ok {
+			row["reissue"] = r
+			if cmd != nil && cmd.Action == "update" && cmd.Name == i.Name && cmd.Version == r.Version.Version && cmd.Approval == r.Approval {
+				replacement = &r.Version
+				checked = true
+			}
+		}
 		list = append(list, row)
 	}
 	if cmd == nil {
@@ -120,16 +164,22 @@ func process(ctx context.Context, actor string, items []Item, entries map[string
 	if !found {
 		return nil, conflict()
 	}
+	if replacement != nil {
+		v = *replacement
+	}
 	removing := cmd.Action == "stop" || cmd.Action == "retire"
 	allowed := removing && reflect.DeepEqual(old.Release, v)
 	if !removing {
 		allowed = permitted(items, cmd.Name, v, cmd.Action, old)
 	}
 	state := seen[cmd.Name].state
+	if state == "pending" && old.State == "running" && strings.HasPrefix(seen[cmd.Name].stage, "web_") {
+		state = "unbound"
+	}
 	// 정지시키는 업데이트에도 역방향 의존성 검사를 적용한다.
-	deps := independent(cmd.Name, v, entries, seen, removing)
+	deps := independent(cmd.Name, v, entries, runtime, removing)
 	if cmd.Action == "update" {
-		deps = deps && independent(cmd.Name, v, entries, seen, true)
+		deps = deps && independent(cmd.Name, v, entries, runtime, true)
 	}
 	if old.Action == "retire" && cmd.Action != "retire" {
 		allowed = false
@@ -137,7 +187,7 @@ func process(ctx context.Context, actor string, items []Item, entries map[string
 	facts := map[string]any{
 		"transition": state + "/" + cmd.Action,
 		"admin":      actor != "", "confirmed": cmd.Confirmed,
-		"reviewed": cmd.Approval == fingerprint(hash, actor, cmd.Name, v, old.Revision),
+		"reviewed": checked,
 		"current":  cmd.Revision == old.Revision, "allowed": allowed,
 		"dependencies": deps,
 		"ownership":    state != "unknown" && state != "unmanaged",
@@ -174,7 +224,7 @@ func permitted(items []Item, name string, v Version, action string, old event) b
 	case "resume":
 		return reflect.DeepEqual(old.Release, v)
 	case "update":
-		return v.Version != old.Release.Version
+		return isUpdate(old.Release, v)
 	}
 	return false
 }

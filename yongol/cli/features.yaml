@@ -11,6 +11,18 @@ features:
     name: 토문 관리
     desc: 검토한 토문만 승인하고 배포와 권한을 대조한다.
     ops:
+      - op: RegistryPage
+        path: GET /trman/
+        desc: 관리자용 토문 설치 현황
+        public: true
+      - op: CommandSet
+        path: GET /api/trman/commands
+        desc: TRMan이 제공하는 조회 명령 목록
+        public: true
+      - op: ReadStatus
+        path: GET /api/trman/commands/status
+        desc: 선택한 토문의 실행·연결 상태
+        public: true
       - op: Catalog
         path: GET /api/trman/catalog
         desc: 관리자용 허용 목록과 현재 상태.

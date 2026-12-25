@@ -12,7 +12,7 @@
 
 ## tangdown:규칙
 
-- `전이` 는 {value: 맥락["change"]["transition"], list: "absent/install,active/update,active/stop,active/retire,stopped/resume,stopped/retire,failed/stop,failed/retire,pending/stop,pending/retire"} 를 기준으로 하는 `비교`.`IsIn` 쓰는 규칙이다
+- `전이` 는 {value: 맥락["change"]["transition"], list: "absent/install,active/update,active/stop,active/retire,stopped/resume,stopped/retire,failed/stop,failed/retire,pending/stop,pending/retire,unbound/stop,unbound/retire,unbound/update"} 를 기준으로 하는 `비교`.`IsIn` 쓰는 규칙이다
 - `admin 미확인` 은 {value: 맥락["change"]["admin"]} 를 기준으로 하는 `비교`.`IsNotTrue` 쓰는 규칙이다
 - `confirmed 미확인` 은 {value: 맥락["change"]["confirmed"]} 를 기준으로 하는 `비교`.`IsNotTrue` 쓰는 규칙이다
 - `reviewed 미확인` 은 {value: 맥락["change"]["reviewed"]} 를 기준으로 하는 `비교`.`IsNotTrue` 쓰는 규칙이다

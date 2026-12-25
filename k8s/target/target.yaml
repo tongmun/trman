@@ -10,7 +10,7 @@ kind: Role
 metadata: {name: trman-installer, namespace: unconfigured-trman-target}
 rules:
   - apiGroups: [""]
-    resources: [serviceaccounts, persistentvolumeclaims]
+    resources: [serviceaccounts, persistentvolumeclaims, services]
     resourceNames: [unconfigured-trman-target]
     verbs: [get]
   - apiGroups: [cert-manager.io]

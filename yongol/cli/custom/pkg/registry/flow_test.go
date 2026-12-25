@@ -10,6 +10,7 @@ import (
 )
 
 type plant struct {
+	releaseKey                       string
 	managed, pod, connected, foreign bool
 	fail                             string
 	calls                            []string
@@ -24,7 +25,9 @@ func (p *plant) record(op string) error {
 }
 func (p *plant) hooks() adapters {
 	return adapters{
-		confirm: func(context.Context, string, int64, []string, []string) (int64, error) { return 3, nil },
+		releaseKey: p.releaseKey,
+		web:        func(context.Context, event) status { return status{"active", "ready", "", true} },
+		confirm:    func(context.Context, string, int64, []string, []string) (int64, error) { return 3, nil },
 		managed: func(context.Context, string) (bool, error) {
 			if p.foreign {
 				return false, installer.ErrUnmanaged
@@ -35,7 +38,7 @@ func (p *plant) hooks() adapters {
 			p.managed = true
 			return p.record("deploy:" + action)
 		},
-		pod: func(context.Context, string, string, string, string) (bool, error) { return p.pod, nil },
+		pod: func(context.Context, string, string, string, string, ...[]string) (bool, error) { return p.pod, nil },
 		register: func(_ context.Context, action, _ string, _ int64, _, _ []string) error {
 			return p.record("register:" + action)
 		},
@@ -60,6 +63,7 @@ func approval(items []Item, n int, action string, rev int64) *command {
 func TestLifecycle(t *testing.T) {
 	items := demo(t)
 	p := new(plant)
+	p.releaseKey, _ = signedDemo(t, items)
 	entries := map[string]event{}
 	apply := func(cmd *command, want string) {
 		t.Helper()
@@ -82,7 +86,7 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal("not connected")
 	}
 	p.connected = true
-	apply(approval(items, 1, "update", 1), "active")
+	apply(reviewUpdate(t, items, entries, p.hooks()), "active")
 	apply(approval(items, 1, "stop", 2), "stopped")
 	apply(approval(items, 1, "resume", 3), "active")
 	apply(approval(items, 1, "retire", 4), "retired")

@@ -151,6 +151,26 @@ func TestLifecycle(t *testing.T) {
 	if ok, e := c.ready(ctx, "demo", a.Version, a.Image, a.Digest); !ok || e != nil {
 		t.Fatal("not ready", e)
 	}
+	// 사전 검토 중인 새 지문과 승인된 실행판의 관측은 구분한다.
+	changed := a
+	changed.Digest = b.Digest
+	clipped, _ := json.Marshal(object{"items": []any{object{"name": "demo", "versions": []release{changed}}}})
+	if err := os.WriteFile(path, clipped, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := c.ready(ctx, "demo", a.Version, a.Image, a.Digest, a.Resources); !ok || err != nil {
+		t.Fatal("old approval must match live workload", err)
+	}
+	if ok, _ := c.ready(ctx, "demo", changed.Version, changed.Image, changed.Digest, changed.Resources); ok {
+		t.Fatal("candidate is not running")
+	}
+	if ok, _ := c.ready(ctx, "demo", a.Version, a.Image, a.Digest, []string{"cpu=100m", "memory=256Mi"}); ok {
+		t.Fatal("resources drift")
+	}
+	apply("install", a, errConfig)
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
 	if ok, e := c.ready(ctx, "demo", "3", a.Image, a.Digest); ok || e != nil {
 		t.Fatal("same digest but wrong version", e)
 	}

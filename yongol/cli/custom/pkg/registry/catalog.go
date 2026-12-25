@@ -13,15 +13,26 @@ import (
 	"unicode/utf8"
 )
 
+type webContract struct {
+	Port    int    `json:"port"`
+	OpenAPI string `json:"openapi_sha256"`
+	Policy  string `json:"policy_sha256"`
+}
+
+func (w webContract) valid() bool {
+	return w.Port > 0 && w.Port <= 65535 && validDigest.MatchString(w.OpenAPI) && validDigest.MatchString(w.Policy)
+}
+
 type Version struct {
-	Version      string   `json:"version"`
-	Image        string   `json:"image"`
-	Digest       string   `json:"digest"`
-	Resources    []string `json:"resources"`
-	Dependencies []string `json:"dependencies"`
-	Permissions  []string `json:"permissions"`
-	Publish      []string `json:"publish"`
-	Subscribe    []string `json:"subscribe"`
+	Web          webContract `json:"web"`
+	Version      string      `json:"version"`
+	Image        string      `json:"image"`
+	Digest       string      `json:"digest"`
+	Resources    []string    `json:"resources"`
+	Dependencies []string    `json:"dependencies"`
+	Permissions  []string    `json:"permissions"`
+	Publish      []string    `json:"publish"`
+	Subscribe    []string    `json:"subscribe"`
 }
 type Item struct {
 	Name        string    `json:"name"`
@@ -65,7 +76,7 @@ func validList(items []string) bool {
 	return true
 }
 func validVersion(v Version) bool {
-	if !validRelease.MatchString(v.Version) || !validImage.MatchString(v.Image) || !validDigest.MatchString(v.Digest) {
+	if !v.Web.valid() || !validRelease.MatchString(v.Version) || !validImage.MatchString(v.Image) || !validDigest.MatchString(v.Digest) {
 		return false
 	}
 	for _, a := range [][]string{v.Permissions, v.Publish, v.Subscribe, v.Dependencies, v.Resources} {

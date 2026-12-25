@@ -1,10 +1,64 @@
 openapi: 3.1.0
 info:
   title: TRMan
-  version: "0.1.0"
+  version: "0.0.1"
 tags:
   - name: registry
 paths:
+  /trman/:
+    get:
+      operationId: RegistryPage
+      tags: [registry]
+      summary: 관리자용 토문 설치 현황
+      security: []
+      parameters:
+        - {name: X-Tongmun-Email, in: header, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: 토문 설치 현황
+          content:
+            text/html:
+              schema: {type: string}
+        "401": {$ref: '#/components/responses/Error'}
+        "403": {$ref: '#/components/responses/Error'}
+        "503": {$ref: '#/components/responses/Error'}
+  /api/trman/commands:
+    get:
+      operationId: CommandSet
+      tags: [registry]
+      summary: TRMan이 제공하는 조회 명령 목록
+      security: []
+      parameters:
+        - {name: X-Tongmun-Email, in: header, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: 성공
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CommandSet'}
+        "400": {$ref: '#/components/responses/Error'}
+        "401": {$ref: '#/components/responses/Error'}
+        "403": {$ref: '#/components/responses/Error'}
+        "503": {$ref: '#/components/responses/Error'}
+  /api/trman/commands/status:
+    get:
+      operationId: ReadStatus
+      tags: [registry]
+      summary: 선택한 토문의 실행·연결 상태
+      security: []
+      parameters:
+        - {name: X-Tongmun-Email, in: header, required: true, schema: {type: string}}
+        - {name: service, in: query, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: 성공
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReadStatus'}
+        "400": {$ref: '#/components/responses/Error'}
+        "401": {$ref: '#/components/responses/Error'}
+        "403": {$ref: '#/components/responses/Error'}
+        "503": {$ref: '#/components/responses/Error'}
   /api/trman/catalog:
     get:
       operationId: Catalog
@@ -70,6 +124,46 @@ paths:
         "503": {$ref: '#/components/responses/Error'}
 components:
   schemas:
+    CommandSet:
+      type: object
+      additionalProperties: false
+      required: [service, commands]
+      properties:
+        service: {type: string}
+        commands:
+          type: array
+          items: {$ref: '#/components/schemas/ReadCommand'}
+    ReadCommand:
+      type: object
+      additionalProperties: false
+      required: [operationId, path, parameters, output]
+      properties:
+        operationId: {type: string}
+        path: {type: string}
+        parameters: {type: array, items: {type: string}}
+        output: {$ref: '#/components/schemas/StatusFields'}
+    StatusFields:
+      type: object
+      additionalProperties: false
+      required: [service, version, state, stage, revision, ready]
+      properties:
+        service: {type: string}
+        version: {type: string}
+        state: {type: string}
+        stage: {type: string}
+        revision: {type: string}
+        ready: {type: string}
+    ReadStatus:
+      type: object
+      additionalProperties: false
+      required: [service, version, state, stage, revision, ready]
+      properties:
+        service: {type: string}
+        version: {type: string}
+        state: {type: string}
+        stage: {type: string}
+        revision: {type: integer, minimum: 0}
+        ready: {type: boolean}
     Catalog:
       type: object
       required: [items]
@@ -79,11 +173,14 @@ components:
           items: {$ref: '#/components/schemas/Item'}
     Item:
       type: object
-      required: [name, title, description, versions, version, state, stage, reason, ready, revision]
+      required: [name, title, description, versions, version, generation, state, stage, reason, ready, revision]
       properties:
         name: {type: string}
         title: {type: string}
         description: {type: string}
+        generation: {type: integer}
+        reissue:
+          $ref: '#/components/schemas/Version'
         versions:
           type: array
           items: {$ref: '#/components/schemas/Version'}
@@ -98,6 +195,13 @@ components:
       required: [version, image, digest, approval, resources, dependencies, permissions, publish, subscribe]
       properties:
         version: {type: string}
+        web:
+          type: object
+          required: [port, openapi_sha256, policy_sha256]
+          properties:
+            port: {type: integer}
+            openapi_sha256: {type: string}
+            policy_sha256: {type: string}
         image: {type: string}
         digest: {type: string}
         approval: {type: string}

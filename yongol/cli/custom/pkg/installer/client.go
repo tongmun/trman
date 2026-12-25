@@ -89,6 +89,10 @@ func (c *client) send(ctx context.Context, method, kind, name string, body any, 
 		group = "/apis/cert-manager.io/v1"
 	case deployments:
 		group = "/apis/apps/v1"
+	case "services":
+		if method != http.MethodGet || task {
+			return nil, errConfig
+		}
 	case accounts, claims, pods:
 	default:
 		return nil, errConfig

@@ -36,3 +36,17 @@
 [init.json](init.json)은 이번 권한·임무 연동 이전의 고정판이다. 최신 이미지, SQL, 인증서 및 네트워크 설정을 포함하는 새 묶음은 만들지 않았다. 기존 파일은 초기 설치에 동의한 뒤 사용하는 오프라인 목록이다. 일반 Kustomize 기본값은 그대로 둔다. 설치판은 Linux amd64용 OCI 이미지 다이제스트를 고정하고 복제본 하나를 실행한다. 이미지 참조의 `registry.invalid`는 외부 배포처가 아니므로 같은 다이제스트의 이미지를 사용 가능한 내부 경로에 준비해야 한다.
 
 MsgMan의 `sql-bootstrap` Job이 먼저 완료되어야 한다. 이 Job이 [등록 이력 표](trman.sql)와 등록 함수 권한을 같은 트랜잭션으로 준비한다. `trman` 실행 계정에는 메시지 원장 접근 권한이 없다. `/health`는 HTTP 응답 여부만 확인한다. 통문 인증을 거친 카탈로그 조회와 승인된 대상의 실제 WSS 등록은 별도로 검증한다. 초기 카탈로그는 비어 있으며 API 서버 송신 허용과 대상별 RBAC는 자동 부여하지 않는다.
+
+## 웹 경로의 운영 선행 조건
+
+1. 전용 네임스페이스에 동명의 ClusterIP Service를 운영자가 준비한다. 메타데이터 라벨과 선택자는 `app.kubernetes.io/name=<대상>`, `app.kubernetes.io/managed-by=trman` 두 개다. TCP port와 숫자 targetPort는 승인한 web.port와 같아야 한다. 외부 IP와 준비 전 노출은 금지한다. 설치기에는 이름으로 제한한 Service 조회만 허용한다. 기본 NetworkPolicy는 수신을 차단한다. 별도 승인으로 통문 프록시에서 해당 포트로 들어오는 경로만 연다.
+2. `trman.sql` 적용 후 `trman.web_desired`에는 최신 실행 세대의 유효한 등록 요청만 남는다. 각 소비자는 이름·세대·token·버전·이미지 지문·web·경로·서비스와 만료를 대조한다. token은 관측을 묶는 UUID이며 인증 수단으로 쓰지 않는다. 원하는 행이 사라지거나 만료되면 해당 동적 경로를 거둔다. 장애 중에도 만료를 연장하지 않는다.
+3. GateMan·RoleMan은 실제 방어·인가 정책이 승인 지문에 맞는지 확인한다. 통문은 뷰의 `gate_ready`와 `role_ready`를 확인하고 허용한 경로만 반영한다. FrontMan은 두 값과 `route_ready`가 참인 경로를 목록에 반영하고 사용자별 권한을 따로 적용한다. TRMan은 네 관측을 모두 확인한다. 승인 완료 전에는 아이콘을 열지 않는다.
+4. 운영 연결은 별도 승인 사항이다. 각 소비자가 사용하는 전용 DB 역할은 각각 `trman_web_gateman`, `trman_web_roleman`, `trman_web_tongmun`, `trman_web_frontman`이다. 최소 권한은 스키마 USAGE, 위 뷰 SELECT, `web_receipts`의 자기 행 SELECT·INSERT(name,token,confirmed)·UPDATE(token,confirmed)다. 이 배포본은 소비자에게 직접 DB 접근권을 부여하지 않는다. 관측자는 실측 후 55초보다 짧게 다음과 같이 주기적으로 회신한다. 어댑터가 없는 경우에는 준비 완료로 간주하지 않는다.
+
+```sql
+INSERT INTO trman.web_receipts(name,token,confirmed) VALUES ($1,$2,$3)
+ON CONFLICT(name,observer) DO UPDATE SET token=excluded.token,confirmed=excluded.confirmed;
+```
+
+CertMan에 한해 사전 승인한 ConfigMap `certman-config`의 config.json을 /run/certman/에, Secret `certman-origin-tls` 전체를 /run/origin-tls/에, Secret `certman-origin-ssh`의 id_ed25519를 /run/origin-ssh/에 읽기 전용으로 마운트한다. 추가 저장소는 허용하지 않는다. 운영자가 대상과 이미지 지문을 승인하기 전에는 설치하지 않는다. 외부 통신도 별도 승인한 대상·포트만 허용한다.

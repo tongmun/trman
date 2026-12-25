@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>토문 설치 현황 · 통문</title>
+<link rel="icon" href="data:image/png;base64,{{TONGMUN_FAVICON}}">
+<style>/*TONGMUN_UI*/</style>
+</head><body><main class="shell">
+<header class="top">{{TONGMUN_HOME}}<small>TRMan · 읽기 전용</small></header>
+<section class="tm-heading"><h1>토문 설치 현황</h1><a class="button" href="/trman/">새로고침</a></section>
+<p class="tm-muted">전체 {{len .Rows}} · 확인 필요 {{.Problems}}</p>
+<article class="tm-list">
+{{range .Rows}}
+<details{{if .Problem}} open{{end}}>
+<summary><b>{{.Title}}</b><span>{{.Version}}</span><span>{{if .Generation}}{{.Generation}}세대{{end}}</span><em{{if .Problem}} class="tm-error"{{end}}>{{.Label}}</em></summary>
+<div>{{.Reason}}<p>{{.Detail}}</p></div>
+</details>
+{{else}}<p>설치 내역이 없습니다.</p>{{end}}
+</article><footer class="tm-muted">설치와 권한 변경은 프론트맨에서 진행하세요.</footer>
+</main></body></html>

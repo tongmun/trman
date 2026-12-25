@@ -96,7 +96,10 @@ func renewRunning(ctx context.Context) {
 			defer wg.Done()
 			defer func() { <-slots }()
 			// 일시 장애는 연장 없이 만료시킨다. 다음 주기에 다시 확인한다.
-			_ = renew(ctx, e, live, enforceStop)
+			err := renew(ctx, e, live, enforceStop)
+			if e.State == "running" {
+				reconcileWeb(ctx, e, err == nil)
+			}
 		}(e)
 	}
 }

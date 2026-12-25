@@ -215,14 +215,14 @@ func (c *client) stop(ctx context.Context, name string) error {
 }
 
 // Ready는 Kubernetes 상태와 인증서 발급을 확인한다. MsgMan 승인은 호출자가 뒤이어 처리한다.
-func Ready(ctx context.Context, name, version, image, digest string) (bool, error) {
+func Ready(ctx context.Context, name, version, image, digest string, approved ...[]string) (bool, error) {
 	c, e := localClient()
 	if e != nil {
 		return false, e
 	}
-	return c.ready(ctx, name, version, image, digest)
+	return c.ready(ctx, name, version, image, digest, approved...)
 }
-func (c *client) ready(ctx context.Context, name, version, image, digest string) (bool, error) {
+func (c *client) ready(ctx context.Context, name, version, image, digest string, approved ...[]string) (bool, error) {
 	state, e := c.inspect(ctx, name)
 	if e != nil {
 		return false, e
@@ -234,9 +234,25 @@ func (c *client) ready(ctx context.Context, name, version, image, digest string)
 	if version != text(section(d, "spec", "template", "metadata", "annotations"), versionKey) {
 		return false, nil
 	}
-	r, e := catalog(name, version, image, digest)
-	if e != nil {
-		return false, e
+	// 재발행 후보가 카탈로그를 대체해도 실측 대상은 승인 장부의 원래 이미지다.
+	// 배포·변경 경로에서는 언제나 catalog를 다시 확인한다.
+	var r release
+	switch len(approved) {
+	case 0:
+		r, e = catalog(name, version, image, digest)
+		if e != nil {
+			return false, e
+		}
+	case 1:
+		if !allowedName(name) || version == "" || !imageRef.MatchString(image) || !digestRef.MatchString(digest) {
+			return false, errConfig
+		}
+		if _, err := resources(approved[0]); err != nil {
+			return false, err
+		}
+		r = release{Version: version, Image: image, Digest: digest, Resources: approved[0]}
+	default:
+		return false, errConfig
 	}
 	if !matches(d, deployment(name, r)) || integer(section(d, "spec"), "replicas") != 1 {
 		return false, nil
