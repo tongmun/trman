@@ -1,5 +1,7 @@
 # TRMan 설치 경계
 
+로컬 설치에서 `tongctl`은 서명된 묶음을 확인한 후 카탈로그 ConfigMap의 빈 `installed.json`에 초기 설치 계획을 기록한다. `items` 배열에는 auditman, frontman, gateman, msgman, roleman, tongmun, trman의 `name`과 `version`만 각각 한 번씩 담는다. TRMan은 완전한 명부만 현황판에 표시하며, 이를 실행 상태나 인가의 근거로 사용하지 않는다. 개별 토문의 설치 후보는 기존 `catalog.json`으로 별도 관리한다.
+
 기본 명세는 실행되지 않는다. 복제본은 0이고 카탈로그는 비어 있으며 API 서버 송신과 설치 대상 허용 목록이 닫혀 있다. 운영자가 준비할 항목은 다음과 같다.
 
 1. 통문의 관리자 인증과 위임 경로에서 외부 요청의 신원 헤더를 제거하고 검증된 단일 `X-Tongmun-Email`을 설정한다. NetworkPolicy를 실제로 집행하는 CNI와 통문 전용 파드 레이블을 확인한다. HTTP 8080은 ClusterIP 전용이다. 노드나 임의 파드가 관리자 헤더를 직접 보낼 수 있는 환경은 별도의 신뢰 경계가 확보될 때까지 사용하지 않는다.

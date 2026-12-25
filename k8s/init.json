@@ -24,12 +24,13 @@
     {
       "apiVersion": "v1",
       "data": {
-        "catalog.json": "{\"items\":[]}"
+        "catalog.json": "{\"items\":[]}",
+        "installed.json": "{\"items\":[]}"
       },
       "immutable": true,
       "kind": "ConfigMap",
       "metadata": {
-        "name": "trman-catalog-d5kkb5mc5d",
+        "name": "trman-catalog-72gcgg7k54",
         "namespace": "trman"
       }
     },
@@ -179,7 +180,7 @@
             "volumes": [
               {
                 "configMap": {
-                  "name": "trman-catalog-d5kkb5mc5d"
+                  "name": "trman-catalog-72gcgg7k54"
                 },
                 "name": "catalog"
               },

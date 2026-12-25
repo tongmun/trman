@@ -4,11 +4,17 @@
 
 TRMan은 통문에서 인증한 관리자가 검토하고 승인한 토문의 설치, 판 변경, 정지, 재개, 퇴역을 관리한다. FrontMan의 MAN 탭에서 관리한다. 배포 기본값은 복제본 0개와 빈 허용 목록이다.
 
+## 설치 현황
+
+통문이 인가한 관리자는 `/trman/`에서 초기 설치 구성과 TRMan 관리 내역을 따로 확인한다. `tongctl`의 로컬 설치 계획에 포함된 일곱 토문의 이름과 판은 카탈로그와 같은 폴더의 `installed.json`에 기록된다. 초기 구성에는 **실시간 미확인**을 표시한다. 이 목록으로 실행 여부를 판단하거나 설치·변경을 승인하지 않는다. 별도로 직접 배치한 파드는 자동 인수하지 않는다.
+
+초기 명부가 없거나 비어 있으면 기존 설치판처럼 관리 내역만 표시한다. 명부가 잘못되면 해당 목록만 감추고 오류를 표시한다. 설치 후보는 `catalog.json`에서 관리한다.
+
 ## 신뢰 경계
 
 - 통문은 사용자 인증과 서비스별 접근을 맡는다. TRMan에는 통문의 요청만 닿아야 한다. 통문의 관리자 전용 서비스 이름은 `trman`이다. 내부 HTTP는 8080을 쓴다. [운영 준비](k8s/README.md)를 마치기 전에는 개방하지 않는다.
 - TRMan은 통문이 넣은 단일 `X-Tongmun-Email`을 쉼표로 구분한 `TRMAN_ADMINS`와 대조한다. 변경 요청에는 외부 HTTPS Host와 정확히 일치하는 Origin도 필요하다. 통문은 외부의 위임 헤더를 제거하고 인증한 이름을 넣어야 한다.
-- [OpenAPI](yongol/cli/api/openapi.yaml)와 [승인 정책](yongol/cli/services/policy/Approval.md)이 계약이다. GateMan에는 실제 계약에 맞춰 경로를 등록한다. TRMan은 별도 웹 화면이나 WebSocket 서버를 열지 않는다. [서버 명령](yongol/cli/api/opencli.yaml) `trman serve`가 관리 API와 메시지 권한 갱신, 임무 요청 수신을 함께 실행한다.
+- [OpenAPI](yongol/cli/api/openapi.yaml)와 [승인 정책](yongol/cli/services/policy/Approval.md)이 계약이다. GateMan에는 실제 계약에 맞춰 경로를 등록한다. TRMan은 같은 HTTP 포트에서 읽기 전용 화면도 제공한다. 별도 WebSocket 서버는 열지 않는다. [서버 명령](yongol/cli/api/opencli.yaml) `trman serve`가 관리 API와 메시지 권한 갱신, 임무 요청 수신을 함께 실행한다.
 - 승인 이력은 MsgMan과 같은 PostgreSQL의 [전용 스키마](k8s/trman.sql)에 쓴다. 관리자 식별자와 당시 승인 내역은 접근을 제한한 업무 기록이다. 자동 삭제하지 않는다. 운영자가 승인 보존 기한과 열람자를 관리한다. 통문이나 MsgMan의 원장을 직접 쓰지 않는다. MsgMan 쪽 [최소 권한 함수](../msgman/k8s/trman.sql)가 허용한 이름·주제·만료만 반영한다.
 
 ## 읽기 전용 명령

@@ -98,7 +98,7 @@ func TestRegistryPage(t *testing.T) {
 		row["generation"] = int64(4)
 		rows = append(rows, row)
 	}
-	html, csp, err := renderStatus(rows)
+	html, csp, err := renderStatus(rows, initialSetup{})
 	if err != nil || strings.Contains(html, "<x>") || strings.Contains(html, "{{TONGMUN") || !strings.Contains(html, "전체 2 · 확인 필요 1") || !strings.Contains(csp, "sha256-") || strings.Index(html, "게이트맨") > strings.Index(html, "사용 가능") {
 		t.Fatal("status rendering", err)
 	}
@@ -126,7 +126,7 @@ func TestRegistryPageEmpty(t *testing.T) {
 		{"unmanaged", []any{row(status{"unmanaged", "ownership", "관리 외부", false})}, nil},
 	} {
 		t.Run(x.name, func(t *testing.T) {
-			html, _, err := renderStatus(x.rows)
+			html, _, err := renderStatus(x.rows, initialSetup{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,6 +137,151 @@ func TestRegistryPageEmpty(t *testing.T) {
 			}
 			if strings.Contains(html, "<details") != (x.want == nil) {
 				t.Error("unexpected installed rows")
+			}
+		})
+	}
+}
+
+func initialJSON(version string, names ...string) string {
+	rows := []map[string]string{}
+	for _, name := range names {
+		rows = append(rows, map[string]string{"name": name, "version": version})
+	}
+	raw, _ := json.Marshal(map[string]any{"items": rows})
+	return string(raw)
+}
+
+func TestInitialSetupContent(t *testing.T) {
+	full := initialJSON("0.0.1", initialNames...)
+	reversed := slices.Clone(initialNames)
+	slices.Reverse(reversed)
+	for _, x := range []struct {
+		name, raw string
+		items     int
+		problem   bool
+	}{
+		{"complete", full, 7, false},
+		{"any order", initialJSON("0.0.1", reversed...), 7, false},
+		{"prerelease and build", initialJSON("1.2.3-rc.1+build.05", initialNames...), 7, false},
+		{"empty items", `{"items":[]}`, 0, false},
+		{"size limit", full + strings.Repeat(" ", initialLimit-len(full)), 7, false},
+		{"over size limit", full + strings.Repeat(" ", initialLimit-len(full)+1), 0, true},
+		{"empty file", "", 0, true},
+		{"non utf8", full + "\xff", 0, true},
+		{"invalid version type", strings.Replace(full, `"0.0.1"`, "null", 1), 0, true},
+		{"broken json", `{"items":[`, 0, true},
+		{"trailing value", full + `{}`, 0, true},
+		{"missing items", `{}`, 0, true},
+		{"null items", `{"items":null}`, 0, true},
+		{"unknown field", strings.Replace(full, `{"items"`, `{"extra":1,"items"`, 1), 0, true},
+		{"unknown item field", strings.Replace(full, `{"name"`, `{"extra":1,"name"`, 1), 0, true},
+		{"duplicate key", strings.Replace(full, `{"name"`, `{"name":"trman","name"`, 1), 0, true},
+		{"partial", initialJSON("0.0.1", initialNames[:6]...), 0, true},
+		{"duplicate", initialJSON("0.0.1", append(slices.Clone(initialNames), "trman")...), 0, true},
+		{"duplicate replaces missing", initialJSON("0.0.1", append(slices.Clone(initialNames[:6]), initialNames[0])...), 0, true},
+		{"not allowed", initialJSON("0.0.1", append(slices.Clone(initialNames), "certman")...), 0, true},
+		{"v prefix", initialJSON("v0.0.1", initialNames...), 0, true},
+		{"short version", initialJSON("0.1", initialNames...), 0, true},
+		{"leading zero", initialJSON("0.01.0", initialNames...), 0, true},
+		{"empty version", initialJSON("", initialNames...), 0, true},
+		{"one bad version", strings.Replace(full, "0.0.1", "v0.0.1", 1), 0, true},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("TRMAN_CATALOG", dir+"/catalog.json")
+			if err := os.WriteFile(dir+"/installed.json", []byte(x.raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := loadInitial(); len(got.Items) != x.items || got.Problem != x.problem {
+				t.Fatalf("got %+v", got)
+			}
+		})
+	}
+}
+
+func TestInitialSetupFile(t *testing.T) {
+	full := []byte(initialJSON("0.0.1", initialNames...))
+	for _, x := range []struct {
+		name    string
+		prepare func(dir string) error
+		items   int
+		problem bool
+	}{
+		{"missing", func(string) error { return nil }, 0, false},
+		{"directory", func(dir string) error { return os.Mkdir(dir+"/installed.json", 0700) }, 0, true},
+		{"dangling link", func(dir string) error { return os.Symlink("..data/installed.json", dir+"/installed.json") }, 0, true},
+		{"config map links", func(dir string) error {
+			if err := os.Mkdir(dir+"/..2026_12_26", 0700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(dir+"/..2026_12_26/installed.json", full, 0600); err != nil {
+				return err
+			}
+			if err := os.Symlink("..2026_12_26", dir+"/..data"); err != nil {
+				return err
+			}
+			return os.Symlink("..data/installed.json", dir+"/installed.json")
+		}, 7, false},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("TRMAN_CATALOG", dir+"/catalog.json")
+			if err := x.prepare(dir); err != nil {
+				t.Fatal(err)
+			}
+			if got := loadInitial(); len(got.Items) != x.items || got.Problem != x.problem {
+				t.Fatalf("got %+v", got)
+			}
+		})
+	}
+}
+
+func TestInitialSetupPage(t *testing.T) {
+	const (
+		heading = "초기 설치 구성</h2>"
+		live    = "실시간 미확인"
+		problem = "초기 설치 구성 파일(installed.json)에 오류가 있어"
+		count   = "전체 1 · 확인 필요 0"
+	)
+	row := status{"active", "ready", "", true}.output(1)
+	row["title"], row["version"], row["generation"] = "예제", "0.2.0", int64(1)
+	items, ok := parseInitial([]byte(initialJSON("0.0.1", initialNames...)))
+	if !ok {
+		t.Fatal("valid setup rejected")
+	}
+	empty, _, err := renderStatus(nil, initialSetup{Items: items})
+	if err != nil || strings.Count(empty, live) != 7 || !strings.Contains(empty, "전체 0 · 확인 필요 0") || strings.Contains(empty, "여기에 표시되지 않습니다") {
+		t.Fatal("initial roster must stay separate from empty catalog")
+	}
+	for _, x := range []struct {
+		name    string
+		initial initialSetup
+		heading bool
+		live    int
+		problem bool
+	}{
+		{"omitted", initialSetup{}, false, 0, false},
+		{"shown", initialSetup{Items: items}, true, 7, false},
+		{"problem", initialSetup{Problem: true}, true, 0, true},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			html, _, err := renderStatus([]any{row}, x.initial)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(html, heading) != x.heading || strings.Count(html, live) != x.live || strings.Contains(html, problem) != x.problem {
+				t.Error("unexpected initial setup section")
+			}
+			if !strings.Contains(html, count) {
+				t.Error("initial setup changed the totals")
+			}
+			if x.heading && strings.Index(html, heading) > strings.Index(html, count) {
+				t.Error("initial setup must precede the installed list")
+			}
+			for _, item := range x.initial.Items {
+				if !strings.Contains(html, "<b>"+item.Name+"</b><span>0.0.1</span>") {
+					t.Errorf("%s missing", item.Name)
+				}
 			}
 		})
 	}

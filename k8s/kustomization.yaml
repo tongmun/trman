@@ -7,5 +7,6 @@ configMapGenerator:
   - name: trman-catalog
     literals:
       - 'catalog.json={"items":[]}'
+      - 'installed.json={"items":[]}'
     options:
       immutable: true
