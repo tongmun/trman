@@ -1,5 +1,7 @@
 # TRMan
 
+![버전 v0.1.0](https://img.shields.io/badge/version-v0.1.0-444444) [![통문 설치판 v0.0.1](https://img.shields.io/badge/tongctl-v0.0.1-222222)](https://github.com/tongmun/tongctl/releases/tag/v0.0.1)
+
 TRMan은 통문에서 인증한 관리자가 검토하고 승인한 토문의 설치, 판 변경, 정지, 재개, 퇴역을 관리한다. FrontMan의 MAN 탭에서 관리한다. 배포 기본값은 복제본 0개와 빈 허용 목록이다.
 
 ## 신뢰 경계
