@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/mail"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +25,22 @@ var Funcs = tm.Registry{
 	"Change":       {Fn: Change, Usage: "in: {request: object}\nout: {state: string, stage: string, reason: string, ready: bool, revision: number}\n"},
 }
 
+// 통문은 외부 입력의 로컬 표시를 버리고 루프백 전용 리스너에서만 이 헤더를 채운다.
+func sameWebOrigin(r *http.Request) bool {
+	origins := r.Header.Values("Origin")
+	if len(origins) != 1 {
+		return false
+	}
+	local := r.Header.Values("X-Tongmun-Local-Origin")
+	if len(local) == 0 {
+		return r.Host != "" && origins[0] == "https://"+r.Host
+	}
+	port, ok := strings.CutPrefix(r.Host, "localhost:")
+	n, err := strconv.ParseUint(port, 10, 16)
+	return ok && err == nil && n >= 1024 && port == strconv.FormatUint(n, 10) &&
+		len(local) == 1 && local[0] == "http://"+r.Host && origins[0] == local[0]
+}
+
 func admin(r *http.Request, admins string) string {
 	h := r.Header.Values("X-Tongmun-Email")
 	if len(h) != 1 || h[0] == "" {
@@ -33,11 +50,8 @@ func admin(r *http.Request, admins string) string {
 	if err != nil || email.Address != h[0] {
 		return ""
 	}
-	origins := r.Header.Values("Origin")
-	if r.Method != http.MethodGet || len(origins) > 0 {
-		if len(origins) != 1 || origins[0] != "https://"+r.Host || r.Host == "" {
-			return ""
-		}
+	if (r.Method != http.MethodGet || len(r.Header.Values("Origin")) > 0) && !sameWebOrigin(r) {
+		return ""
 	}
 	for _, a := range strings.Split(admins, ",") {
 		if strings.TrimSpace(a) == h[0] {

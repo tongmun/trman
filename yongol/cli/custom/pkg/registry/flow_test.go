@@ -190,3 +190,38 @@ func TestOrigin(t *testing.T) {
 		t.Fatal("duplicate header")
 	}
 }
+
+func TestLocalOrigin(t *testing.T) {
+	const actor = "admin@example.test"
+	const host, local = "localhost:18080", "http://localhost:18080"
+	for _, tc := range []struct {
+		method, host     string
+		origins, markers []string
+		want             bool
+	}{
+		{"POST", host, []string{local}, []string{local}, true},
+		{"POST", host, []string{local}, nil, false},
+		{"POST", host, nil, []string{local}, false},
+		{"POST", host, []string{local, local}, []string{local}, false},
+		{"POST", host, []string{local}, []string{local, local}, false},
+		{"POST", host, []string{local}, []string{"http://localhost:18081"}, false},
+		{"POST", "localhost:18081", []string{local}, []string{local}, false},
+		{"POST", host, []string{"https://" + host}, []string{local}, false},
+		{"POST", "localhost:80", []string{"http://localhost:80"}, []string{"http://localhost:80"}, false},
+		{"POST", "local.test", []string{"http://local.test"}, []string{"http://local.test"}, false},
+		{"POST", "local.test", []string{"https://LOCAL.test"}, nil, false},
+		{"GET", "local.test", nil, nil, true},
+		{"GET", host, nil, []string{local}, true},
+		{"GET", host, []string{local}, []string{local}, true},
+		{"GET", "local.test", []string{"https://else.test"}, nil, false},
+	} {
+		r := httptest.NewRequest(tc.method, "/api/trman/change", nil)
+		r.Host = tc.host
+		r.Header.Set("X-Tongmun-Email", actor)
+		r.Header["Origin"] = tc.origins
+		r.Header["X-Tongmun-Local-Origin"] = tc.markers
+		if got := admin(r, actor) == actor; got != tc.want {
+			t.Errorf("%s host=%q origin=%q local=%q got=%v want=%v", tc.method, tc.host, tc.origins, tc.markers, got, tc.want)
+		}
+	}
+}
