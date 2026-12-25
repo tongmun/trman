@@ -30,7 +30,7 @@
       "immutable": true,
       "kind": "ConfigMap",
       "metadata": {
-        "name": "trman-catalog-72gcgg7k54",
+        "name": "trman-catalog-98tf7gtk7t",
         "namespace": "trman"
       }
     },
@@ -180,7 +180,7 @@
             "volumes": [
               {
                 "configMap": {
-                  "name": "trman-catalog-72gcgg7k54"
+                  "name": "trman-catalog-98tf7gtk7t"
                 },
                 "name": "catalog"
               },
