@@ -1,0 +1,17 @@
+apiVersion: yongol/v1
+kind: Project
+metadata:
+  name: trman
+  version: "0.1.0"
+  description: 관리자 승인을 받은 토문의 배포와 권한을 관리한다.
+roles: []
+backend:
+  module: trman
+  controller: openapi
+  tangdown: ko
+  auth:
+    type: tongmun
+  http:
+    port: 8080
+frontend:
+  enabled: false

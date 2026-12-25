@@ -1,0 +1,155 @@
+package registry
+
+import (
+	"context"
+	"errors"
+	"net/http/httptest"
+	"slices"
+	"testing"
+	"trman/pkg/installer"
+)
+
+type plant struct {
+	managed, pod, connected, foreign bool
+	fail                             string
+	calls                            []string
+}
+
+func (p *plant) record(op string) error {
+	p.calls = append(p.calls, op)
+	if p.fail == op {
+		return errors.New("synthetic")
+	}
+	return nil
+}
+func (p *plant) hooks() adapters {
+	return adapters{
+		managed: func(context.Context, string) (bool, error) {
+			if p.foreign {
+				return false, installer.ErrUnmanaged
+			}
+			return p.managed, nil
+		},
+		deploy: func(_ context.Context, action, _, _, _, _ string, _ []string) error {
+			p.managed = true
+			return p.record("deploy:" + action)
+		},
+		pod: func(context.Context, string, string, string, string) (bool, error) { return p.pod, nil },
+		register: func(_ context.Context, action, _ string, _ int64, _, _ []string) error {
+			return p.record("register:" + action)
+		},
+		connected: func(context.Context, string, int64) (bool, error) { return p.connected, nil },
+	}
+}
+
+func demo(t *testing.T) []Item {
+	t.Helper()
+	data, err := parseCatalog([]byte(testCatalog(testItem("demo", testVersion("1.0.0", testDigest("a"), ""), testVersion("2.0.0", testDigest("b"), "")))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func approval(items []Item, n int, action string, rev int64) *command {
+	v := items[0].Versions[n]
+	return &command{"demo", v.Version, action, fingerprint(fingerprint(items), "admin", "demo", v, rev), rev, true}
+}
+
+func TestLifecycle(t *testing.T) {
+	items := demo(t)
+	p := new(plant)
+	entries := map[string]event{}
+	apply := func(cmd *command, want string) {
+		t.Helper()
+		result, err := process(t.Context(), "admin", items, entries, cmd, p.hooks(), func(e event) error { entries[e.Name] = e; return nil })
+		if want == "rejected" {
+			if err == nil {
+				t.Fatal("accepted")
+			}
+			return
+		}
+		if err != nil || result["state"] != want {
+			t.Fatalf("%v %v", result, err)
+		}
+	}
+	req := approval(items, 0, "install", 0)
+	apply(req, "pending")
+	apply(req, "rejected")
+	p.pod = true
+	if p.hooks().observe(t.Context(), "demo", entries["demo"]).ready {
+		t.Fatal("not connected")
+	}
+	p.connected = true
+	apply(approval(items, 1, "update", 1), "active")
+	apply(approval(items, 1, "stop", 2), "stopped")
+	apply(approval(items, 1, "resume", 3), "active")
+	apply(approval(items, 1, "retire", 4), "retired")
+	apply(approval(items, 1, "resume", 5), "rejected")
+	expected := []string{"deploy:install", "register:install", "register:stop", "deploy:stop", "deploy:update", "register:update", "register:stop", "deploy:stop", "deploy:update", "register:install", "register:retire", "deploy:retire"}
+	if !slices.Equal(p.calls, expected) {
+		t.Fatal(p.calls)
+	}
+}
+
+func TestRefusal(t *testing.T) {
+	for _, mode := range []string{"changed", "actor", "revision", "fingerprint", "unknown", "missing", "unconfirmed", "owner", "invalid", "journal"} {
+		t.Run(mode, func(t *testing.T) {
+			items := demo(t)
+			req := approval(items, 0, "install", 0)
+			p := new(plant)
+			actor := "admin"
+			switch mode {
+			case "changed":
+				items[0].Versions[0].Publish = []string{"other"}
+			case "actor":
+				actor = "other"
+			case "revision":
+				req.Revision++
+			case "fingerprint":
+				req.Approval = "x"
+			case "unknown":
+				req.Name = "trman"
+			case "missing":
+				items[0].Versions[0].Dependencies = []string{"missing"}
+				req = approval(items, 0, "install", 0)
+			case "unconfirmed":
+				req.Confirmed = false
+			case "owner":
+				p.foreign = true
+			case "invalid":
+				req.Action = "update"
+			}
+			_, err := process(t.Context(), actor, items, nil, req, p.hooks(), func(event) error {
+				if mode == "journal" {
+					return errors.New("offline")
+				}
+				return nil
+			})
+			if err == nil || len(p.calls) > 0 {
+				t.Fatal("unexpected acceptance", p.calls)
+			}
+		})
+	}
+}
+
+func TestOrigin(t *testing.T) {
+	const actor = "admin@example.test"
+	r := httptest.NewRequest("POST", "https://local.test/api/trman/change", nil)
+	r.Header.Set("X-Tongmun-Email", actor)
+	if admin(r, actor) != "" {
+		t.Fatal("origin missing")
+	}
+	r.Header.Set("Origin", "https://else.test")
+	if admin(r, actor) != "" {
+		t.Fatal("origin")
+	}
+	r.Header.Set("Origin", "https://local.test")
+	if admin(r, actor) != actor || admin(r, "other@example.test") != "" {
+		t.Fatal("admin")
+	}
+	r.Header.Add("X-Tongmun-Email", actor)
+	if admin(r, actor) != "" {
+		t.Fatal("duplicate header")
+	}
+}

@@ -1,0 +1,129 @@
+openapi: 3.1.0
+info:
+  title: TRMan
+  version: "0.1.0"
+tags:
+  - name: registry
+paths:
+  /api/trman/catalog:
+    get:
+      operationId: Catalog
+      tags: [registry]
+      summary: 승인 가능한 토문 목록
+      security: []
+      parameters:
+        - name: X-Tongmun-Email
+          in: header
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: 성공
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Catalog'}
+        "400": {$ref: '#/components/responses/Error'}
+        "401": {$ref: '#/components/responses/Error'}
+        "403": {$ref: '#/components/responses/Error'}
+        "409": {$ref: '#/components/responses/Error'}
+        "503": {$ref: '#/components/responses/Error'}
+  /api/trman/change:
+    post:
+      operationId: Change
+      tags: [registry]
+      summary: 명시 승인한 변경
+      security: []
+      parameters:
+        - name: X-Tongmun-Email
+          in: header
+          required: true
+          schema: {type: string}
+        - name: Origin
+          in: header
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, action, version, approval, revision, confirmed]
+              properties:
+                name: {type: string}
+                action: {type: string, enum: [install, update, stop, resume, retire]}
+                version: {type: string}
+                approval: {type: string}
+                revision: {type: integer, minimum: 0}
+                confirmed: {type: boolean}
+      responses:
+        "200":
+          description: 성공
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Change'}
+        "400": {$ref: '#/components/responses/Error'}
+        "401": {$ref: '#/components/responses/Error'}
+        "403": {$ref: '#/components/responses/Error'}
+        "409": {$ref: '#/components/responses/Error'}
+        "503": {$ref: '#/components/responses/Error'}
+components:
+  schemas:
+    Catalog:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Item'}
+    Item:
+      type: object
+      required: [name, title, description, versions, version, state, stage, reason, ready, revision]
+      properties:
+        name: {type: string}
+        title: {type: string}
+        description: {type: string}
+        versions:
+          type: array
+          items: {$ref: '#/components/schemas/Version'}
+        version: {type: string}
+        state: {type: string}
+        stage: {type: string}
+        reason: {type: string}
+        ready: {type: boolean}
+        revision: {type: integer}
+    Version:
+      type: object
+      required: [version, image, digest, approval, resources, dependencies, permissions, publish, subscribe]
+      properties:
+        version: {type: string}
+        image: {type: string}
+        digest: {type: string}
+        approval: {type: string}
+        resources: {type: array, items: {type: string}}
+        dependencies: {type: array, items: {type: string}}
+        permissions: {type: array, items: {type: string}}
+        publish: {type: array, items: {type: string}}
+        subscribe: {type: array, items: {type: string}}
+    Change:
+      type: object
+      required: [state, stage, reason, ready, revision]
+      properties:
+        state: {type: string}
+        stage: {type: string}
+        reason: {type: string}
+        ready: {type: boolean}
+        revision: {type: integer}
+    Error:
+      type: object
+      required: [code, error]
+      properties:
+        code: {type: string}
+        error: {type: string}
+  responses:
+    Error:
+      description: 요청을 처리할 수 없다.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}

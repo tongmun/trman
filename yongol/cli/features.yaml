@@ -1,0 +1,13 @@
+features:
+  - id: registry
+    name: 토문 관리
+    desc: 검토한 토문만 승인하고 배포와 권한을 대조한다.
+    ops:
+      - op: Catalog
+        path: GET /api/trman/catalog
+        desc: 관리자용 허용 목록과 현재 상태.
+        public: true
+      - op: Change
+        path: POST /api/trman/change
+        desc: 명시적으로 승인한 변경 한 건.
+        public: true
