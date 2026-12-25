@@ -13,6 +13,7 @@ import (
 )
 
 type adapters struct {
+	confirm   func(context.Context, string, int64, []string, []string) (int64, error)
 	managed   func(context.Context, string) (bool, error)
 	deploy    func(context.Context, string, string, string, string, string, []string) error
 	pod       func(context.Context, string, string, string, string) (bool, error)
@@ -20,7 +21,7 @@ type adapters struct {
 	connected func(context.Context, string, int64) (bool, error)
 }
 
-var live = adapters{installer.Managed, installer.Apply, installer.Ready, registration.Apply, registration.Ready}
+var live = adapters{registration.Confirm, installer.Managed, installer.Apply, installer.Ready, registration.Apply, registration.Ready}
 
 type status struct {
 	state, stage, reason string
@@ -227,7 +228,10 @@ func (a adapters) execute(ctx context.Context, old event, e *event, save func(ev
 				deployOp = "update"
 			}
 		}
-		steps = append(steps, step{"deployment", "승인한 배포 반영 실패", deploy(deployOp, e.Release)}, step{"registration", "메시지 권한 등록 실패", register(registerOp, e.Generation, e.Release)})
+		steps = append(steps, step{"policy", "RoleMan 사전 확인 실패", func() error {
+			_, err := a.confirm(ctx, e.Name, e.Generation, e.Release.Publish, e.Release.Subscribe)
+			return err
+		}}, step{"deployment", "승인한 배포 반영 실패", deploy(deployOp, e.Release)}, step{"registration", "RoleMan 권한 확정 또는 MsgMan 등록 실패", register(registerOp, e.Generation, e.Release)})
 	}
 	for _, s := range steps {
 		e.Stage = s.stage

@@ -26,7 +26,7 @@ var (
 
 func allowedName(name string) bool {
 	switch name {
-	case "trman", "msgman", "tongmun", "default", "postgres", "registry", "cert-manager":
+	case "trman", "roleman", "msgman", "tongmun", "default", "postgres", "registry", "cert-manager":
 		return false
 	}
 	return validName.MatchString(name) && !strings.HasPrefix(name, "kube-")

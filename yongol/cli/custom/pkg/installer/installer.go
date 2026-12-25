@@ -189,6 +189,9 @@ func (c *client) stop(ctx context.Context, name string) error {
 			return ErrUnmanaged
 		}
 	}
+	if err := c.clearTask(ctx, name, true); err != nil {
+		return err
+	}
 	for {
 		if d == nil || stopped(d) {
 			empty, e := c.empty(ctx, name)

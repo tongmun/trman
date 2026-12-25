@@ -41,6 +41,10 @@ func TestLifecycle(t *testing.T) {
 		kind, instance, _ := strings.Cut(parts[1], "/")
 		obj := state[kind]
 		if kind == pods {
+			if instance == "demo-task" && r.Method == "GET" {
+				w.WriteHeader(404)
+				return
+			}
 			if !strings.Contains(r.Header.Get("Accept"), "PartialObjectMetadataList") || r.Method != "GET" {
 				t.Error("expected metadata")
 			}

@@ -88,3 +88,48 @@ metadata: {name: trman-install.tongmun.com}
 spec:
   policyName: trman-install.tongmun.com
   validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: trman-task.tongmun.com}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [pods]}
+  matchConditions:
+    - name: trman-only
+      expression: "request.userInfo.username == 'system:serviceaccount:trman:trman'"
+  variables:
+    - name: approved
+      # namespace=image@digest|cpu|memory 값만 별도 승인한다.
+      expression: "['']"
+  validations:
+    - expression: >-
+        object.metadata.name == request.namespace + '-task' &&
+        object.metadata.labels['app.kubernetes.io/managed-by'] == 'trman' &&
+        object.metadata.labels['app.kubernetes.io/name'] == object.metadata.name &&
+        object.metadata.annotations['tongmun.com/request'].matches('^[a-f0-9]{64}$') &&
+        !has(object.metadata.ownerReferences) && object.spec.serviceAccountName == request.namespace &&
+        object.spec.automountServiceAccountToken == false && object.spec.enableServiceLinks == false &&
+        object.spec.restartPolicy == 'Never' && !has(object.spec.volumes) &&
+        !has(object.spec.initContainers) && !has(object.spec.imagePullSecrets) &&
+        !has(object.spec.ephemeralContainers) && object.spec.containers.size() == 1
+      message: "전용 토큰과 볼륨 없는 단일 작업 파드만 허용합니다."
+    - expression: >-
+        object.spec.containers.all(c, c.name == 'task' &&
+          c.image.matches('^.+@sha256:[a-f0-9]{64}$') &&
+          !has(c.command) && !has(c.args) && !has(c.env) && !has(c.envFrom) &&
+          !has(c.lifecycle) && !has(c.volumeMounts) &&
+          c.securityContext.readOnlyRootFilesystem && !c.securityContext.allowPrivilegeEscalation &&
+          c.resources.requests == c.resources.limits && c.resources.limits.size() == 2 &&
+          (request.namespace + '=' + c.image + '|' + string(c.resources.limits['cpu']) +
+            '|' + string(c.resources.limits['memory'])) in variables.approved)
+      message: "승인한 작업 이미지와 자원 조합만 허용합니다."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: trman-task.tongmun.com}
+spec:
+  policyName: trman-task.tongmun.com
+  validationActions: [Deny]

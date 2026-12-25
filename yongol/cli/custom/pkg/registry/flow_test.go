@@ -24,6 +24,7 @@ func (p *plant) record(op string) error {
 }
 func (p *plant) hooks() adapters {
 	return adapters{
+		confirm: func(context.Context, string, int64, []string, []string) (int64, error) { return 3, nil },
 		managed: func(context.Context, string) (bool, error) {
 			if p.foreign {
 				return false, installer.ErrUnmanaged
@@ -89,6 +90,38 @@ func TestLifecycle(t *testing.T) {
 	expected := []string{"deploy:install", "register:install", "register:stop", "deploy:stop", "deploy:update", "register:update", "register:stop", "deploy:stop", "deploy:update", "register:install", "register:retire", "deploy:retire"}
 	if !slices.Equal(p.calls, expected) {
 		t.Fatal(p.calls)
+	}
+}
+
+// 구독 사안은 각 토문이 접속할 때 등록한다. TRMan은 승인한 주제만 넘긴다.
+func TestRegistrationTopics(t *testing.T) {
+	for _, topics := range [][]string{{}, {"decision.requested"}} {
+		items := demo(t)
+		items[0].Versions[0].Subscribe = slices.Clone(topics)
+		p := &plant{pod: true, connected: true}
+		hooks := p.hooks()
+		var calls []string
+		hooks.register = func(_ context.Context, action, _ string, _ int64, publish, subscribe []string) error {
+			if !slices.Equal(publish, []string{"demo.done"}) || !slices.Equal(subscribe, topics) {
+				t.Fatalf("%s: publish=%v subscribe=%v want %v", action, publish, subscribe, topics)
+			}
+			calls = append(calls, action)
+			return nil
+		}
+		entries := map[string]event{}
+		for i, action := range []string{"install", "stop", "resume", "retire"} {
+			cmd := approval(items, 0, action, int64(i))
+			_, err := process(t.Context(), "admin", items, entries, cmd, hooks, func(e event) error {
+				entries[e.Name] = e
+				return nil
+			})
+			if err != nil {
+				t.Fatalf("%s: %v", action, err)
+			}
+		}
+		if !slices.Equal(calls, []string{"install", "stop", "install", "retire"}) {
+			t.Fatal(calls)
+		}
 	}
 }
 

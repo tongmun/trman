@@ -1,4 +1,4 @@
-// Package registration은 MsgMan의 제한된 내부 함수로만 승인 상태를 반영한다.
+// Package registration은 RoleMan이 확정한 범위를 MsgMan의 제한된 함수로 반영한다.
 package registration
 
 import (
@@ -12,7 +12,26 @@ import (
 
 // Apply는 관리자가 승인한 변경에만 호출한다. 같은 세대의 동일한 재시도는 멱등이다.
 func Apply(ctx context.Context, action, name string, generation int64, publish, subscribe []string) error {
-	ok, err := query(ctx, "SELECT tongmun.trman_apply($1,$2,$3,$4,$5)", action, name, generation, append([]string{}, publish...), append([]string{}, subscribe...))
+	return syncGrant(ctx, action, request{name, generation, append([]string{}, publish...), append([]string{}, subscribe...)}, authorize, query)
+}
+
+func syncGrant(ctx context.Context, action string, q request, confirm func(context.Context, request) (grant, error), exec func(context.Context, string, ...any) (bool, error)) error {
+	args := []any{action, q.Name, q.Generation, q.Publish, q.Subscribe}
+	stmt := "SELECT tongmun.trman_apply($1,$2,$3,$4,$5)"
+	switch action {
+	case "install", "update", "resume":
+		g, err := confirm(ctx, q)
+		if err != nil {
+			return err
+		}
+		stmt = "SELECT tongmun.trman_apply($1,$2,$3,$4,$5,$6,$7)"
+		args = append(args, g.Version, g.ValidUntil)
+	case "stop", "retire":
+		// 회수는 RoleMan 연결이나 유효한 허가가 없어도 수행한다.
+	default:
+		return errPolicy
+	}
+	ok, err := exec(ctx, stmt, args...)
 	if err != nil {
 		return err
 	}

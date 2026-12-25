@@ -7,7 +7,7 @@ metadata:
 roles: []
 backend:
   module: trman
-  controller: openapi
+  controller: [opencli, openapi]
   tangdown: ko
   auth:
     type: tongmun

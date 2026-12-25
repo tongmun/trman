@@ -1,4 +1,12 @@
 features:
+  - id: app
+    name: 관리 서버
+    desc: 관리 서버 실행 중 승인된 메시지 권한을 갱신한다.
+    ops:
+      - op: Serve
+        path: "trman serve"
+        desc: 관리 서버와 갱신 작업을 함께 실행한다.
+        public: true
   - id: registry
     name: 토문 관리
     desc: 검토한 토문만 승인하고 배포와 권한을 대조한다.

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // 각 단계는 외부 호출 전에 별도 커밋한다. 연결이 끝나면 변경 직렬화 잠금도 반납한다.
@@ -17,7 +18,9 @@ type event struct {
 	State, Stage, Reason          string
 }
 
-func (e event) save(ctx context.Context, c *pgx.Conn) error {
+func (e event) save(ctx context.Context, c interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}) error {
 	_, err := c.Exec(ctx, `INSERT INTO trman.events
  (name,revision,generation,action,actor,approval,release,state,stage,reason)
  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, e.Name, e.Revision, e.Generation, e.Action, e.Actor, e.Approval, e.Release, e.State, e.Stage, e.Reason)

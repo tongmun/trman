@@ -30,6 +30,14 @@ spec:
       ports: [{port: 8080, protocol: TCP}]
   egress:
     - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: msgman}}
+          podSelector: {matchLabels: {app: msgman}}
+      ports: [{port: 8443, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: roleman}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: roleman}}
+      ports: [{port: 8443, protocol: TCP}]
+    - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: postgres}}
           podSelector: {matchLabels: {app.kubernetes.io/name: postgres}}
       ports: [{port: 5432, protocol: TCP}]
@@ -61,6 +69,7 @@ spec:
       containers:
         - name: trman
           image: unconfigured.invalid/trman
+          args: [serve]
           ports: [{name: http, containerPort: 8080}]
           readinessProbe: {tcpSocket: {port: http}}
           securityContext:
@@ -71,6 +80,13 @@ spec:
             requests: {cpu: 25m, memory: 32Mi}
             limits: {cpu: 500m, memory: 192Mi}
           env:
+            - {name: TONGMUN_CLIENT_URL, value: "wss://msgman.msgman.svc:8443/ws"}
+            - {name: TONGMUN_CLIENT_CA_FILE, value: /run/msgman/ca.crt}
+            - {name: TONGMUN_CLIENT_CERT_FILE, value: /run/msgman/tls.crt}
+            - {name: TONGMUN_CLIENT_KEY_FILE, value: /run/msgman/tls.key}
+            - {name: TRMAN_ROLEMAN_CA_FILE, value: /run/roleman/ca.crt}
+            - {name: TRMAN_ROLEMAN_CERT_FILE, value: /run/roleman/tls.crt}
+            - {name: TRMAN_ROLEMAN_KEY_FILE, value: /run/roleman/tls.key}
             - {name: TRMAN_CATALOG, value: /etc/trman/catalog.json}
             - name: TRMAN_ADMINS
               valueFrom: {secretKeyRef: {name: trman-admins, key: emails}}
@@ -79,10 +95,36 @@ spec:
             - {name: PGUSER, value: trman}
             - {name: PGPASSFILE, value: /run/db/pgpass}
           volumeMounts:
+            - {name: msgman, mountPath: /run/msgman, readOnly: true}
+            - {name: roleman, mountPath: /run/roleman, readOnly: true}
             - {name: catalog, mountPath: /etc/trman, readOnly: true}
             - {name: db, mountPath: /run/db, readOnly: true}
             - {name: api, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
       volumes:
+        - name: msgman
+          projected:
+            defaultMode: 0440
+            sources:
+              - configMap:
+                  name: trman-msgman-ca
+                  optional: true
+                  items: [{key: ca.crt, path: ca.crt}]
+              - secret:
+                  name: trman-client-tls
+                  optional: true
+                  items: [{key: tls.crt, path: tls.crt}, {key: tls.key, path: tls.key}]
+        - name: roleman
+          projected:
+            defaultMode: 0440
+            sources:
+              - configMap:
+                  name: trman-roleman-ca
+                  optional: true
+                  items: [{key: ca.crt, path: ca.crt}]
+              - secret:
+                  name: trman-roleman-tls
+                  optional: true
+                  items: [{key: tls.crt, path: tls.crt}, {key: tls.key, path: tls.key}]
         - name: catalog
           configMap: {name: trman-catalog}
         - name: db

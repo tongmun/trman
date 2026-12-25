@@ -15,6 +15,8 @@ import (
 )
 
 var Funcs = tm.Registry{
+	"Open":    {Fn: Open, Usage: "in: {}\nout: {}\n"},
+	"Close":   {Fn: Close, Usage: "in: {}\nout: {}\n"},
 	"Catalog": {Fn: Catalog, Usage: "in: {request: object}\nout: {items: any}\n"},
 	"Change":  {Fn: Change, Usage: "in: {request: object}\nout: {state: string, stage: string, reason: string, ready: bool, revision: number}\n"},
 }

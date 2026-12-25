@@ -46,7 +46,7 @@ var (
 
 func validTarget(name string) bool {
 	switch name {
-	case "front", "api", "ws", "v1", "health", "trman", "tongmun", "msgman", "postgres", "registry", "cert-manager", "default":
+	case "front", "api", "ws", "v1", "health", "trman", "roleman", "tongmun", "msgman", "postgres", "registry", "cert-manager", "default":
 		return false
 	}
 	return validName.MatchString(name) && !strings.HasPrefix(name, "kube-")
@@ -91,7 +91,8 @@ func validVersion(v Version) bool {
 
 func parseCatalog(raw []byte) ([]Item, error) {
 	var catalog struct {
-		Items []Item `json:"items"`
+		Items    []Item    `json:"items"`
+		Missions []mission `json:"missions"`
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
@@ -115,6 +116,9 @@ func parseCatalog(raw []byte) ([]Item, error) {
 		}
 	}
 	colors := map[string]int{}
+	if !validMissions(catalog.Missions, catalog.Items) {
+		return nil, invalid
+	}
 	var cyclic func(string) bool
 	cyclic = func(name string) bool {
 		if colors[name] != 0 {
@@ -138,6 +142,13 @@ func parseCatalog(raw []byte) ([]Item, error) {
 }
 
 func loadCatalog() ([]Item, error) {
+	data, err := catalogBytes()
+	if err != nil {
+		return nil, err
+	}
+	return parseCatalog(data)
+}
+func catalogBytes() ([]byte, error) {
 	f, err := os.Open(os.Getenv("TRMAN_CATALOG"))
 	if err != nil {
 		return nil, invalid
@@ -147,7 +158,7 @@ func loadCatalog() ([]Item, error) {
 	if err != nil || len(raw) > 4<<20 {
 		return nil, invalid
 	}
-	return parseCatalog(raw)
+	return raw, nil
 }
 
 // 승인 지문은 열람자, 검토한 목록 전체, 선택 판, 장부 세대를 결합한다.

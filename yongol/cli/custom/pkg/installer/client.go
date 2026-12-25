@@ -79,6 +79,10 @@ func integer(obj object, key string) int64 {
 
 // 인증 자료와 원본 응답은 오류나 로그로 내보내지 않는다.
 func (c *client) request(ctx context.Context, method, kind, name string, body any) (object, error) {
+	return c.send(ctx, method, kind, name, body, false)
+}
+
+func (c *client) send(ctx context.Context, method, kind, name string, body any, task bool) (object, error) {
 	group := "/api/v1"
 	switch kind {
 	case certs:
@@ -93,7 +97,9 @@ func (c *client) request(ctx context.Context, method, kind, name string, body an
 	if method != http.MethodPost && kind != pods {
 		path += "/" + name
 	}
-	if kind == pods {
+	if task && method != http.MethodPost {
+		path += "/" + name + "-task"
+	} else if kind == pods && !task {
 		path += "?limit=1"
 	}
 	var data []byte
@@ -114,10 +120,10 @@ func (c *client) request(ctx context.Context, method, kind, name string, body an
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
 	req.Header.Set("Accept", "application/json")
-	if kind == pods {
+	if kind == pods && !task {
 		req.Header.Set("Accept", "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1")
 	}
-	if method == http.MethodPost {
+	if method == http.MethodPost || method == http.MethodDelete {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if method == http.MethodPatch {
@@ -128,13 +134,13 @@ func (c *client) request(ctx context.Context, method, kind, name string, body an
 		return nil, errAPI
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == 404 && method == http.MethodGet && kind != pods {
+	if resp.StatusCode == 404 && method == http.MethodGet && (kind != pods || task) {
 		return nil, nil
 	}
 	if resp.StatusCode == 409 {
 		return nil, errConflict
 	}
-	if resp.StatusCode != 200 && resp.StatusCode != 201 {
+	if resp.StatusCode != 200 && resp.StatusCode != 201 && !(task && method == http.MethodDelete && resp.StatusCode == 202) {
 		return nil, errAPI
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20+1))

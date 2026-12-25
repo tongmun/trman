@@ -1,0 +1,11 @@
+opencliVersion: 1.0.0-alpha.16
+info: {title: "trman", version: "0.1.0", binary: "trman", summary: "승인된 토문의 배포와 권한을 관리한다."}
+commands:
+  "trman serve":
+    kind: action
+    summary: 관리 서버를 띄우고 실행 중인 토문의 메시지 권한을 갱신한다.
+    description: |
+      통문에서 전달한 관리자 요청에 8080 포트로 답한다.
+      실행 중인 토문의 승인 원장에 기록된 주제만 RoleMan에 재확인한다.
+      RoleMan이 명시적으로 거절한 권한은 MsgMan에서 회수한다.
+    x-tangdown: Serve
