@@ -63,7 +63,7 @@ func resources(values []string) (map[string]string, error) {
 	return r, nil
 }
 
-// 같은 이미지가 여러 버전에 있으면 버전 없이 조회하는 Ready에서 잘못된 판정을 피한다.
+// 같은 이미지의 여러 판을 구분하려고 승인한 판과 지문을 함께 대조한다.
 func catalog(name, version, image, digest string) (release, error) {
 	var zero release
 	if version == "" || !allowedName(name) || !imageRef.MatchString(image) || !digestRef.MatchString(digest) {

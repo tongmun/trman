@@ -212,14 +212,14 @@ func (c *client) stop(ctx context.Context, name string) error {
 }
 
 // Ready는 Kubernetes 상태와 인증서 발급을 확인한다. MsgMan 승인은 호출자가 뒤이어 처리한다.
-func Ready(ctx context.Context, name, image, digest string) (bool, error) {
+func Ready(ctx context.Context, name, version, image, digest string) (bool, error) {
 	c, e := localClient()
 	if e != nil {
 		return false, e
 	}
-	return c.ready(ctx, name, image, digest)
+	return c.ready(ctx, name, version, image, digest)
 }
-func (c *client) ready(ctx context.Context, name, image, digest string) (bool, error) {
+func (c *client) ready(ctx context.Context, name, version, image, digest string) (bool, error) {
 	state, e := c.inspect(ctx, name)
 	if e != nil {
 		return false, e
@@ -228,7 +228,9 @@ func (c *client) ready(ctx context.Context, name, image, digest string) (bool, e
 	if d == nil || state[accounts] == nil || !certReady(state[certs]) || !observed(d) {
 		return false, nil
 	}
-	version := text(section(d, "spec", "template", "metadata", "annotations"), versionKey)
+	if version != text(section(d, "spec", "template", "metadata", "annotations"), versionKey) {
+		return false, nil
+	}
 	r, e := catalog(name, version, image, digest)
 	if e != nil {
 		return false, e

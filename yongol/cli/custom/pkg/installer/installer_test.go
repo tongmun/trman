@@ -21,7 +21,7 @@ func TestLifecycle(t *testing.T) {
 	b := release{"2", a.Image, "sha256:" + strings.Repeat("b", 64), values}
 	path := filepath.Join(t.TempDir(), "catalog.json")
 	t.Setenv("TRMAN_CATALOG", path)
-	raw, _ := json.Marshal(object{"items": []any{object{"name": "demo", "versions": []release{a, b}}}})
+	raw, _ := json.Marshal(object{"items": []any{object{"name": "demo", "versions": []release{a, b, {"3", a.Image, a.Digest, values}}}}})
 	if e := os.WriteFile(path, raw, 0600); e != nil {
 		t.Fatal(e)
 	}
@@ -137,20 +137,23 @@ func TestLifecycle(t *testing.T) {
 	apply("install", a, nil)
 	apply("install", a, nil)
 	checkWrites(3)
-	if ok, e := c.ready(ctx, "demo", a.Image, a.Digest); ok || e != nil {
+	if ok, e := c.ready(ctx, "demo", a.Version, a.Image, a.Digest); ok || e != nil {
 		t.Fatal("early ready")
 	}
 	edit(func() {
 		state[certs]["status"] = object{"notBefore": time.Now().Add(-time.Hour).Format(time.RFC3339), "notAfter": time.Now().Add(time.Hour).Format(time.RFC3339), "conditions": []object{{"type": "Ready", "status": "True", "observedGeneration": 1}}}
 		state[deployments]["status"] = object{"observedGeneration": 1, "replicas": 1, "readyReplicas": 1, "availableReplicas": 1, "updatedReplicas": 1}
 	})
-	if ok, e := c.ready(ctx, "demo", a.Image, a.Digest); !ok || e != nil {
+	if ok, e := c.ready(ctx, "demo", a.Version, a.Image, a.Digest); !ok || e != nil {
 		t.Fatal("not ready", e)
+	}
+	if ok, e := c.ready(ctx, "demo", "3", a.Image, a.Digest); ok || e != nil {
+		t.Fatal("same digest but wrong version", e)
 	}
 	edit(func() {
 		section(state[certs], "status")["notAfter"] = time.Now().Add(-time.Minute).Format(time.RFC3339)
 	})
-	if ok, e := c.ready(ctx, "demo", a.Image, a.Digest); ok || e != nil {
+	if ok, e := c.ready(ctx, "demo", a.Version, a.Image, a.Digest); ok || e != nil {
 		t.Fatal("expired certificate accepted", e)
 	}
 	edit(func() { section(state[certs], "status")["notAfter"] = time.Now().Add(time.Hour).Format(time.RFC3339) })
